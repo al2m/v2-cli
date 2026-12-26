@@ -86,4 +86,4 @@ V2C_LIVE_TEST=1 python3 -m unittest tests/test_live.py -v  # опциональ�
 
 ## Лицензия
 
-[MIT](LICENSE) © 2026 al2m
+[MIT](LICENSE) © 2026 al2m · Вдохновлено [v2rayN](https://github.com/2dust/v2rayN).
