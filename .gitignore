@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+*.log
+*.pid
+*.db
+*.db-wal
+*.db-shm
+xray.json
+singbox_tun.json
+bin/

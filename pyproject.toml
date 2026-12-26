@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "v2rayn-cli"
+version = "0.2.0"
+description = "Minimal standalone nchat-style curses TUI for Xray and sing-box on Linux"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+v2c = "v2c.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["v2c*"]
