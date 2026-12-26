@@ -24,13 +24,13 @@
 
 ## Установка
 
-### Готовый бинарник (Linux x86_64)
-Скачайте `v2c-linux-amd64` со страницы [Releases](https://github.com/al2m/v2-cli/releases/latest) и положите в `~/.local/bin/v2c`:
+### Быстрая установка (Linux x86_64)
 
 ```bash
-chmod +x v2c-linux-amd64
-mv v2c-linux-amd64 ~/.local/bin/v2c
+curl -fsSL https://raw.githubusercontent.com/al2m/v2-cli/main/install.sh | bash
 ```
+
+Или скачайте `v2c-linux-amd64` вручную со страницы [Releases](https://github.com/al2m/v2-cli/releases/latest) и положите в `~/.local/bin/v2c`.
 
 ### Из исходников
 Требования: Linux, Python `>= 3.11`.
