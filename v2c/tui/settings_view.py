@@ -38,7 +38,7 @@ class SettingsState:
         self.core_ver["xray"] = get_installed_version("xray")
         self.core_ver["sing-box"] = get_installed_version("sing-box")
         for core in ("xray", "sing-box"):
-            if self.core_state[core] not in ("checking", "updating"):
+            if self.core_state[core] not in ("checking", "updating", "available"):
                 self.core_state[core] = "idle"
                 self.core_err[core] = ""
 

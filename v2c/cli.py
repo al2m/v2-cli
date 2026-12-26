@@ -59,7 +59,7 @@ def _ensure_sudo_cli() -> bool:
 
 def _cmd_up() -> int:
     subs = list_subscriptions()
-    preferred = db.get_kv("active_remarks", "") or ""
+    preferred = db.get_kv("last_server_remarks", "") or db.get_kv("active_remarks", "") or ""
     srv = _pick_first_server(subs, preferred_remarks=preferred)
     if not srv:
         print("Нет доступных серверов. Добавьте подписку: v2c add <url>", file=sys.stderr)
@@ -133,9 +133,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if cmd == "status":
             return _cmd_status()
-        if cmd == "up":
+        if cmd in ("up", "--start"):
             return _cmd_up()
-        if cmd == "down":
+        if cmd in ("down", "--stop"):
             return _cmd_down()
         if cmd == "update":
             return _cmd_update()
@@ -147,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 "v2c — TUI/CLI для Xray и sing-box\n"
                 "  v2c                        запустить TUI\n"
+                "  v2c --start | --stop       подключить / отключить TUN\n"
                 "  v2c status | up | down | update | add <url> [name]\n"
                 "  v2c hwid [show|set <val>|regen|toggle]"
             )

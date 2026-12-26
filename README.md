@@ -70,6 +70,7 @@ pip install -e .
 
 ```bash
 v2c                                # Запустить curses TUI
+v2c --start | --stop               # Подключиться / отключиться (TUN, последний сервер)
 v2c status                         # Статус, активный сервер, HWID
 v2c up                             # Подключиться (TUN)
 v2c down                           # Остановить процессы

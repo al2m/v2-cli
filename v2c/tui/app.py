@@ -13,8 +13,9 @@ from pathlib import Path
 
 from .. import db
 from ..core import engine
+from ..core.downloader import check_core_update
 from ..core.settings import get_settings
-from ..core.updater import check_app_update, download_and_install_update, is_prod_build
+from ..core.updater import check_app_update, download_and_install_update, get_app_version, is_prod_build
 from ..core.stats import (
     AppTrafficTracker,
     TrafficTracker,
@@ -159,6 +160,13 @@ class V2CTui:
         return (sub.get("servers") or []) if sub else []
 
 
+    def _save_last_server(self):
+        srvs = self._servers()
+        if srvs and 0 <= self.sel < len(srvs) and is_selectable(srvs[self.sel]):
+            rem = str(srvs[self.sel].get("remarks") or "")
+            if rem:
+                db.set_kv("last_server_remarks", rem)
+
     def _load_data(self):
         self.subs = list_subscriptions()
         aid = get_active_sub_id()
@@ -169,6 +177,12 @@ class V2CTui:
                 break
         srvs = self._servers()
         self.sel = first_selectable(srvs) if srvs else 0
+        last_rem = db.get_kv("last_server_remarks", "") or db.get_kv("active_remarks", "") or ""
+        if last_rem:
+            for i, srv in enumerate(srvs):
+                if is_selectable(srv) and (srv.get("remarks") or "") == last_rem:
+                    self.sel = i
+                    break
         self.scroll = 0
 
     def _colors(self) -> dict:
@@ -310,6 +324,12 @@ class V2CTui:
             items = self._pending[:]
             self._pending.clear()
         for kind, payload in items:
+            if kind == "startup_core_update":
+                core, info = payload
+                self.settings_state.apply_core_event((core, "available", info["latest"], info["installed"]))
+                lbl = "Xray" if core == "xray" else "sing-box"
+                self.log(f"Доступно обновление {lbl}: {info['installed']} → {info['latest']} ([s] Настройки)")
+                continue
             if kind == "app_update_avail":
                 self._pending_update = payload
                 continue
@@ -393,6 +413,8 @@ class V2CTui:
             self.connected_info = new_info
             db.set_kv("connected_server_key", new_info[0])
             db.set_kv("connected_sub_id", new_info[2])
+            if new_info[1]:
+                db.set_kv("last_server_remarks", new_info[1])
             self.tracker.start_session(new_info[0])
             self.live_speed = (0.0, 0.0)
             self.last_stats_ts = time.time()
@@ -758,6 +780,83 @@ class V2CTui:
             self.scr.timeout(150)
             self._force_clear = True
 
+    def _modal_debug_menu(self):
+        items = [
+            "Модалка ввода пароля sudo",
+            "Модалка обновления v2c (тест)",
+            "Модалка добавления подписки",
+            "Подтверждение удаления подписки",
+            "Экран трафика",
+            "Экран байпасса",
+            "Экран настроек",
+            "Тест уведомления об обновлении ядер",
+            "Перезагрузить v2c",
+            "Закрыть",
+        ]
+        sel = 0
+        self.scr.timeout(-1)
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                bw = max(42, min(w - 6, 56))
+                bh = min(h - 2, len(items) + 4)
+                by, bx = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
+                for r in range(by, by + bh):
+                    safe_add(self.scr, r, bx, " " * bw, 0, bw)
+                draw_box(self.scr, by, bx, bh, bw, "Debug меню (только dev)", self.c_warn, self.c_warn)
+                for i, label in enumerate(items[: bh - 4]):
+                    attr = self.c_sel if i == sel else 0
+                    safe_add(self.scr, by + 2 + i, bx + 2, f"{i + 1}. {label}".ljust(bw - 4), attr, bw - 4)
+                self.scr.refresh()
+                try:
+                    ch = self.scr.get_wch()
+                except KeyboardInterrupt:
+                    return
+                if ch in ("\x1b", "\x03", "q", "Q", "d", "D"):
+                    return
+                if ch in (curses.KEY_UP, "k"):
+                    sel = (sel - 1) % len(items)
+                elif ch in (curses.KEY_DOWN, "j"):
+                    sel = (sel + 1) % len(items)
+                elif ch in ("\n", "\r", curses.KEY_ENTER):
+                    break
+        finally:
+            self.scr.timeout(150)
+            self._force_clear = True
+
+        if sel == 0:
+            ok = self._modal_sudo_password()
+            self.log(f"[debug] sudo modal -> {ok}")
+        elif sel == 1:
+            self._modal_app_update({
+                "current": get_app_version(),
+                "latest": "9.9.9",
+                "url": "https://example.com/v2c-test",
+                "sha256": "0" * 64,
+            })
+        elif sel == 2:
+            self._modal_add()
+        elif sel == 3:
+            self.confirm_del = True
+        elif sel == 4:
+            self.confirm_clear_stats = False
+            self._poll_traffic(force=True)
+            self.stats_rows = db.list_traffic_stats(limit=50)
+            self.app_rows = db.list_app_traffic(limit=50)
+            self.view_mode = "stats"
+        elif sel == 5:
+            self.bypass.open()
+            self.view_mode = "bypass"
+        elif sel == 6:
+            self.settings_state.open()
+            self.view_mode = "settings"
+        elif sel == 7:
+            self.settings_state.apply_core_event(("xray", "available", "v99.0.0", "v26.9.9"))
+            self.settings_state.apply_core_event(("sing-box", "available", "v9.9.9", "v1.14.0"))
+            self.log("[debug] Тестовые обновления Xray и sing-box добавлены")
+        elif sel == 8:
+            self._action_dev_reload()
+
     def _action_full_quit(self):
         st = engine.get_status()
         has_own = bool(st.get("xray_pid") or st.get("singbox_pid"))
@@ -784,7 +883,7 @@ class V2CTui:
         else:
             bg = bool(self.cfg_settings.get("run_in_background", True))
             tail = "  [Ctrl+Q/Esc] Закрыть полностью" if bg else ""
-            reload_hint = "" if self.is_prod else "  [r] Перезагрузить"
+            reload_hint = "" if self.is_prod else "  [r] Перезагрузить  [d] Debug"
             line1 = f" [o/Enter] Включить/Выключить  [p] Пинг  [t] Трафик  [b] Байпасс  [s] Настройки{reload_hint}"
             line2 = f" [←/→] Подписки  [a] Добавить  [x] Удалить  [u] Обновить  [q] Выход{tail}"
             safe_add(self.scr, h - 2, 0, line1, self.c_hint, w - 1)
@@ -1051,7 +1150,10 @@ class V2CTui:
         elif ch in ("o", "O"):
             self._action_toggle_vpn()
         elif ch in ("d", "D"):
-            self._action_disconnect()
+            if not self.is_prod:
+                self._modal_debug_menu()
+            else:
+                self._action_disconnect()
         elif ch in ("p", "P"):
             self._action_ping()
         elif ch in ("t", "T"):
@@ -1108,22 +1210,36 @@ class V2CTui:
                     pass
 
             threading.Thread(target=_bg_check, daemon=True).start()
-        while self.running:
-            self._drain_pending()
-            now = time.time()
-            if now - self.last_status_ts >= 1.5:
-                self._refresh_status()
-            self._poll_traffic()
-            if not self.busy and now >= self.next_auto_update and self.subs:
-                self._action_update(auto=True)
-            if self.busy:
-                self.spin_idx += 1
-            self._render()
-            try:
-                ch = self.scr.get_wch()
-            except curses.error:
-                continue
-            self._handle_key(ch)
+
+        def _bg_check_cores():
+            for core in ("xray", "sing-box"):
+                try:
+                    info = check_core_update(core)
+                    if info and info.get("has_update"):
+                        self._post("startup_core_update", (core, info))
+                except Exception:
+                    pass
+
+        threading.Thread(target=_bg_check_cores, daemon=True).start()
+        try:
+            while self.running:
+                self._drain_pending()
+                now = time.time()
+                if now - self.last_status_ts >= 1.5:
+                    self._refresh_status()
+                self._poll_traffic()
+                if not self.busy and now >= self.next_auto_update and self.subs:
+                    self._action_update(auto=True)
+                if self.busy:
+                    self.spin_idx += 1
+                self._render()
+                try:
+                    ch = self.scr.get_wch()
+                except curses.error:
+                    continue
+                self._handle_key(ch)
+        finally:
+            self._save_last_server()
 
 
 def run_tui():

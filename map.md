@@ -17,7 +17,7 @@ v2rayN-cli/
 ├── v2c/
 │   ├── __init__.py             # Инициализация пакета v2c
 │   ├── __main__.py             # Точка входа для `python -m v2c`
-│   ├── cli.py                  # CLI: status, up, down, update, add, hwid + проверка sudo
+│   ├── cli.py                  # CLI: --start, --stop, status, up, down, update, add, hwid + sudo
 │   ├── paths.py                # XDG-пути, порты (10808/10812/9090) и поиск xray / sing-box
 │   ├── db.py                   # SQLite3 (WAL + FK): kv, subscriptions, servers, traffic_*, bypass_*
 │   ├── core/
