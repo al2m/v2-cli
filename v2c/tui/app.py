@@ -1,4 +1,4 @@
-"""nchat-style curses TUI for v2rayN-cli (v2c)."""
+"""Curses TUI for v2-cli (v2c)."""
 import concurrent.futures
 import curses
 import os

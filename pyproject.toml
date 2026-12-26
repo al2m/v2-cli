@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "v2rayn-cli"
 version = "1.0.0"
-description = "Minimal standalone nchat-style curses TUI for Xray and sing-box on Linux"
+description = "Minimal standalone TUN-only curses TUI for Xray and sing-box on Linux"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
