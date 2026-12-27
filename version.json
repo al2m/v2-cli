@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
   "linux_amd64": {
-    "url": "https://github.com/al2m/v2-cli/releases/download/v1.0.3/v2c-linux-amd64",
-    "sha256": "fba06625db0a3bcda9d5dcc5c10d5b518970426997e046b9d398924e09f25e47"
+    "url": "https://github.com/al2m/v2-cli/releases/download/v1.0.4/v2c-linux-amd64",
+    "sha256": "ad2fd5ec9a586f1423835a801b3a8acf5c7a19f5bebfb19112d62d0bfe625ee3"
   }
 }

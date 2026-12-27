@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from ..paths import is_frozen_build
+from ..paths import get_self_binary_path, is_frozen_build
 from .downloader import _atomic_write_exec, _http_get, _norm_arch, _parse_semver
 
 VERSION_JSON_URL = "https://raw.githubusercontent.com/al2m/v2-cli/main/version.json"
@@ -59,7 +59,7 @@ def check_app_update(
 
 def download_and_install_update(info: dict, target_path: Path | None = None) -> Path:
     """Download, verify SHA-256 & ELF magic, and atomically replace binary."""
-    target = Path(target_path or sys.executable).resolve()
+    target = Path(target_path or get_self_binary_path()).resolve()
     data = _http_get(str(info["url"]), timeout=120)
     expected = str(info.get("sha256") or "").strip().lower()
     actual = hashlib.sha256(data).hexdigest().lower()

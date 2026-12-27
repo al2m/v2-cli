@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .. import __version__, db
 from ..core import engine
-from ..paths import LOCK_FILE
+from ..paths import LOCK_FILE, get_self_binary_path
 from ..core.downloader import check_core_update
 from ..core.settings import get_settings
 from ..core.updater import check_app_update, download_and_install_update, get_app_version, is_prod_build
@@ -1324,7 +1324,8 @@ def run_tui() -> int:
     ui = holder.get("ui")
     if ui is not None and ui.restart_requested:
         if ui.is_prod:
-            os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+            exe = str(get_self_binary_path())
+            os.execv(exe, [exe, *sys.argv[1:]])
         elif sys.argv and Path(sys.argv[0]).name == "__main__.py":
             os.execv(sys.executable, [sys.executable, "-m", "v2c", *sys.argv[1:]])
         else:

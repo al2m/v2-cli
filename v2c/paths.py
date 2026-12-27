@@ -30,6 +30,21 @@ def get_bin_dir() -> Path:
     return PROJECT_DIR / "bin"
 
 
+def get_self_binary_path() -> Path:
+    """Return real on-disk executable path (safe for Nuitka --onefile)."""
+    onefile_bin = (os.environ.get("NUITKA_ONEFILE_BINARY") or "").strip()
+    if onefile_bin:
+        return Path(onefile_bin).resolve()
+    if is_frozen_build() and sys.argv and sys.argv[0]:
+        argv0 = sys.argv[0]
+        cand = argv0 if os.sep in argv0 else (shutil.which(argv0) or "")
+        if cand:
+            p = Path(cand)
+            if p.exists():
+                return p.resolve()
+    return Path(sys.executable).resolve()
+
+
 BIN_DIR = get_bin_dir()
 
 DB_FILE = STATE_DIR / "v2c.db"

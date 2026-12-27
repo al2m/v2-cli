@@ -157,6 +157,42 @@ class TestUpdater(unittest.TestCase):
                 with mock.patch("shutil.which", return_value="/usr/bin/xray"):
                     self.assertEqual(paths._find_bin("xray"), Path("/usr/bin/xray"))
 
+    def test_get_self_binary_path_and_onefile_update(self):
+        import sys
+        from v2c import paths
+
+        with tempfile.TemporaryDirectory() as td:
+            real_bin = Path(td) / "v2c-real"
+            real_bin.write_bytes(b"\x7fELF-old")
+            argv_bin = Path(td) / "v2c-argv"
+            argv_bin.write_bytes(b"\x7fELF-argv")
+            tmp_exe = Path(td) / "tmp_onefile_exe"
+            tmp_exe.write_bytes(b"\x7fELF-tmp")
+
+            # 1. NUITKA_ONEFILE_BINARY wins over sys.executable and sys.argv[0]
+            with (
+                mock.patch.dict(os.environ, {"NUITKA_ONEFILE_BINARY": str(real_bin), "V2C_FORCE_PROD": "1"}, clear=False),
+                mock.patch.object(sys, "executable", str(tmp_exe)),
+                mock.patch.object(sys, "argv", [str(argv_bin)]),
+            ):
+                self.assertEqual(paths.get_self_binary_path(), real_bin.resolve())
+                # download_and_install_update(target_path=None) writes to NUITKA_ONEFILE_BINARY
+                new_elf = b"\x7fELF-v104-payload"
+                new_sha = hashlib.sha256(new_elf).hexdigest()
+                with mock.patch.object(updater, "_http_get", return_value=new_elf):
+                    out = updater.download_and_install_update({"url": "https://x/v2c", "sha256": new_sha}, target_path=None)
+                self.assertEqual(out, real_bin.resolve())
+                self.assertEqual(real_bin.read_bytes(), new_elf)
+                self.assertEqual(tmp_exe.read_bytes(), b"\x7fELF-tmp")
+
+            # 2. V2C_FORCE_PROD=1 without NUITKA_ONEFILE_BINARY falls back to sys.argv[0]
+            with (
+                mock.patch.dict(os.environ, {"NUITKA_ONEFILE_BINARY": "", "V2C_FORCE_PROD": "1", "V2C_FORCE_DEV": ""}, clear=False),
+                mock.patch.object(sys, "executable", str(tmp_exe)),
+                mock.patch.object(sys, "argv", [str(argv_bin)]),
+            ):
+                self.assertEqual(paths.get_self_binary_path(), argv_bin.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()
