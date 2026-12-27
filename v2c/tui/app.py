@@ -568,7 +568,7 @@ class V2CTui:
         try:
             while True:
                 h, w = self.scr.getmaxyx()
-                bw = max(34, min(w - 6, 56))
+                bw = max(34, min(w - 6, 62))
                 bh = 6 if err_msg else 5
                 by, bx = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
                 self._render()
@@ -605,9 +605,13 @@ class V2CTui:
                 if ch in ("\n", "\r", curses.KEY_ENTER):
                     pw = buf
                     buf = ""
-                    if engine.validate_sudo_password(pw):
+                    if not pw:
+                        err_msg = "Введите пароль"
+                        continue
+                    ok, msg = engine.validate_sudo_password_detail(pw)
+                    if ok:
                         return True
-                    err_msg = "Неверный пароль, попробуйте ещё раз"
+                    err_msg = msg or "Неверный пароль, попробуйте ещё раз"
                     continue
                 if ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
                     buf = buf[:-1]

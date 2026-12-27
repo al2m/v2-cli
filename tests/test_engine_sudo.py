@@ -1,11 +1,60 @@
 """Unit tests for v2c sudo helpers and TTY-safe start_singbox()."""
+import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from v2c.core import engine
+
+
+class _FakeSudoProc:
+    def __init__(self, chunks: list[bytes], returncode: int | None):
+        in_r, in_w = os.pipe()
+        err_r, err_w = os.pipe()
+        self._in_r = in_r
+        self.stdin = os.fdopen(in_w, "wb")
+        self.stderr = os.fdopen(err_r, "rb", buffering=0)
+        self._err_w = err_w
+        self._target_rc = returncode
+        self.returncode: int | None = None
+        self.killed = False
+        self.stdin_closed_before_kill = False
+        self._chunks = chunks
+        self._writer = threading.Thread(target=self._emit, daemon=True)
+        self._writer.start()
+
+    def _emit(self):
+        try:
+            for chunk in self._chunks:
+                os.write(self._err_w, chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                os.close(self._err_w)
+            except OSError:
+                pass
+            if not self.killed and self._target_rc is not None:
+                self.returncode = self._target_rc
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.stdin_closed_before_kill = self.stdin.closed
+        self.killed = True
+        self.returncode = -9
+
+    def wait(self, timeout=None):
+        self._writer.join(timeout=timeout or 1.0)
+        try:
+            os.close(self._in_r)
+        except OSError:
+            pass
+        return self.returncode
 
 
 class TestEngineSudo(unittest.TestCase):
@@ -24,16 +73,51 @@ class TestEngineSudo(unittest.TestCase):
             with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)):
                 self.assertFalse(engine.has_sudo_access())
 
-    def test_validate_sudo_password(self):
-        with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as m_run:
-            self.assertTrue(engine.validate_sudo_password("s3cr3t"))
-            args, kw = m_run.call_args
-            self.assertEqual(args[0], ["sudo", "-S", "-v", "-p", ""])
-            self.assertNotIn("s3cr3t", args[0])
-            self.assertEqual(kw["input"], "s3cr3t\n")
-            self.assertFalse(kw.get("start_new_session", False))
-        with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)):
+    def test_validate_sudo_password_success(self):
+        proc = _FakeSudoProc([b"__V2C_SUDO__\n"], returncode=0)
+        with mock.patch("subprocess.Popen", return_value=proc) as m_popen:
+            ok, msg = engine.validate_sudo_password_detail("s3cr3t")
+        self.assertTrue(ok)
+        self.assertEqual(msg, "")
+        self.assertFalse(proc.killed)
+        args, kw = m_popen.call_args
+        self.assertEqual(args[0], ["sudo", "-S", "-v", "-p", "__V2C_SUDO__\n"])
+        self.assertNotIn("s3cr3t", args[0])
+        self.assertEqual(kw["env"]["LC_ALL"], "C")
+        self.assertFalse(kw.get("start_new_session", False))
+        self.assertTrue(proc.stdin.closed)
+        self.assertTrue(proc.stderr.closed)
+
+    def test_validate_sudo_password_wrong_kills_on_second_prompt(self):
+        proc = _FakeSudoProc(
+            [b"__V2C_SUDO__\n", b"Sorry, try again.\n__V2C_SUDO__\n"],
+            returncode=None,
+        )
+        with mock.patch("subprocess.Popen", return_value=proc):
+            ok, msg = engine.validate_sudo_password_detail("wrong")
+        self.assertFalse(ok)
+        self.assertEqual(msg, "Неверный пароль, попробуйте ещё раз")
+        self.assertTrue(proc.killed)
+        self.assertFalse(proc.stdin_closed_before_kill)
+        self.assertTrue(proc.stdin.closed)
+        self.assertTrue(proc.stderr.closed)
+
+    def test_validate_sudo_password_pam_faillock(self):
+        proc = _FakeSudoProc(
+            [b"__V2C_SUDO__\n", b"The account is locked due to 3 failed logins.\n"],
+            returncode=1,
+        )
+        with mock.patch("subprocess.Popen", return_value=proc):
             self.assertFalse(engine.validate_sudo_password("wrong"))
+        proc2 = _FakeSudoProc(
+            [b"__V2C_SUDO__\n", b"The account is locked due to 3 failed logins.\n"],
+            returncode=1,
+        )
+        with mock.patch("subprocess.Popen", return_value=proc2):
+            ok, msg = engine.validate_sudo_password_detail("wrong")
+        self.assertFalse(ok)
+        self.assertIn("pam_faillock", msg)
+        self.assertIn("заблокирован", msg)
 
     def test_start_singbox_uses_setsid_and_handles_sudo_fail(self):
         with tempfile.TemporaryDirectory() as td:

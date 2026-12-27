@@ -1,6 +1,7 @@
 """Process lifecycle for TUN-only xray + sing-box."""
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -91,21 +92,104 @@ def has_sudo_access() -> bool:
         return False
 
 
+_SUDO_PROMPT = "__V2C_SUDO__\n"
+_SUDO_MARKER = b"__V2C_SUDO__"
+_SUDO_LOCKED_MSG = "Аккаунт временно заблокирован (pam_faillock), подождите"
+_SUDO_BAD_MSG = "Неверный пароль, попробуйте ещё раз"
+
+
+def validate_sudo_password_detail(password: str) -> tuple[bool, str]:
+    """Validate sudo password once via stdin without triggering multiple PAM retries."""
+    proc: subprocess.Popen | None = None
+    stderr_buf = bytearray()
+    killed = False
+    try:
+        proc = subprocess.Popen(
+            ["sudo", "-S", "-v", "-p", _SUDO_PROMPT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+        if proc.stdin is not None:
+            try:
+                proc.stdin.write((password + "\n").encode("utf-8"))
+                proc.stdin.flush()
+            except OSError:
+                pass
+        # Keep stdin open so sudo does not see EOF and retry through all PAM attempts.
+        deadline = time.monotonic() + 10.0
+        stderr_fd = proc.stderr.fileno() if proc.stderr is not None else -1
+        eof = stderr_fd < 0
+        while True:
+            if not eof:
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                    killed = True
+                    break
+                ready, _, _ = select.select([stderr_fd], [], [], min(rem, 0.2))
+                if ready:
+                    chunk = os.read(stderr_fd, 4096)
+                    if not chunk:
+                        eof = True
+                    else:
+                        stderr_buf.extend(chunk)
+                        if stderr_buf.count(_SUDO_MARKER) >= 2:
+                            proc.kill()
+                            proc.wait(timeout=2)
+                            killed = True
+                            break
+                        continue
+            if proc.poll() is not None:
+                if not eof:
+                    while True:
+                        ready, _, _ = select.select([stderr_fd], [], [], 0.05)
+                        if not ready:
+                            break
+                        chunk = os.read(stderr_fd, 4096)
+                        if not chunk:
+                            eof = True
+                            break
+                        stderr_buf.extend(chunk)
+                break
+        if not killed and proc.poll() is None:
+            rem = max(0.0, deadline - time.monotonic())
+            try:
+                proc.wait(timeout=rem)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=2)
+                killed = True
+        stderr_text = stderr_buf.decode("utf-8", errors="replace").lower()
+        if not killed and proc.returncode == 0:
+            return True, ""
+        if "locked" in stderr_text:
+            return False, _SUDO_LOCKED_MSG
+        return False, _SUDO_BAD_MSG
+    except Exception:
+        return False, _SUDO_BAD_MSG
+    finally:
+        if proc is not None:
+            if proc.poll() is None:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                except Exception:
+                    pass
+            for stream in (proc.stdin, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except Exception:
+                        pass
+
+
 def validate_sudo_password(password: str) -> bool:
     """Validate sudo password via stdin and cache the TTY ticket (never stored/logged)."""
-    try:
-        res = subprocess.run(
-            ["sudo", "-S", "-v", "-p", ""],
-            input=password + "\n",
-            text=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
-            check=False,
-        )
-        return res.returncode == 0
-    except Exception:
-        return False
+    ok, _ = validate_sudo_password_detail(password)
+    return ok
 
 
 def _kill_pid(pid: int, use_sudo: bool = False):

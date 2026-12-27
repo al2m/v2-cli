@@ -17,6 +17,7 @@ from .engine import (
     needs_singbox_restart,
     port_open,
     validate_sudo_password,
+    validate_sudo_password_detail,
 )
 from .settings import DEFAULT_SETTINGS, fmt_hours_ru, get_settings, set_setting
 from .updater import (
@@ -52,4 +53,5 @@ __all__ = [
     "needs_singbox_restart",
     "port_open",
     "validate_sudo_password",
+    "validate_sudo_password_detail",
 ]
