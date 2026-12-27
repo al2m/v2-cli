@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 
+from ..paths import is_frozen_build
 from .downloader import _atomic_write_exec, _http_get, _norm_arch, _parse_semver
 
 VERSION_JSON_URL = "https://raw.githubusercontent.com/al2m/v2-cli/main/version.json"
@@ -12,14 +13,7 @@ VERSION_JSON_URL = "https://raw.githubusercontent.com/al2m/v2-cli/main/version.j
 
 def is_prod_build() -> bool:
     """Return True for compiled/frozen production binaries, False for dev runs."""
-    if os.environ.get("V2C_FORCE_PROD") == "1":
-        return True
-    if os.environ.get("V2C_FORCE_DEV") == "1":
-        return False
-    if getattr(sys, "frozen", False) or "__compiled__" in globals():
-        return True
-    pkg = sys.modules.get("v2c")
-    return bool(pkg is not None and "__compiled__" in vars(pkg))
+    return is_frozen_build()
 
 
 def get_app_version() -> str:

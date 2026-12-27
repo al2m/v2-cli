@@ -12,7 +12,15 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from ..paths import BIN_DIR, DATA_DIR, LOCAL_PROXY_HOST, LOCAL_PROXY_PORT, find_singbox_bin, find_xray_bin
+from ..paths import (
+    DATA_DIR,
+    LOCAL_PROXY_HOST,
+    LOCAL_PROXY_PORT,
+    find_singbox_bin,
+    find_xray_bin,
+    get_bin_dir,
+    is_frozen_build,
+)
 
 XRAY_RELEASE_API = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
 SINGBOX_RELEASE_API = "https://api.github.com/repos/SagerNet/sing-box/releases/latest"
@@ -76,7 +84,11 @@ def pick_singbox_asset(assets: list[dict], machine: str | None = None) -> dict:
 
 
 def _resolve_dest_dir(bin_dir: Path | None) -> Path:
-    primary = bin_dir or BIN_DIR
+    if bin_dir is None and is_frozen_build():
+        dest = DATA_DIR / "bin"
+        dest.mkdir(parents=True, exist_ok=True)
+        return dest
+    primary = bin_dir or get_bin_dir()
     check = primary
     while not check.exists() and check != check.parent:
         check = check.parent

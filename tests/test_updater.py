@@ -109,6 +109,54 @@ class TestUpdater(unittest.TestCase):
             txt = "\n".join(s for _, _, s in ui.scr.lines)
             self.assertEqual("[r] Перезагрузить" in txt, expect)
 
+    def test_frozen_bin_dir_and_find_bin_priority(self):
+        from v2c import paths
+        from v2c.core import downloader
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_data = Path(td) / "data"
+            fake_proj = Path(td) / "proj"
+            (fake_proj / "bin").mkdir(parents=True)
+            proj_xray = fake_proj / "bin" / "xray"
+            proj_xray.write_bytes(b"proj")
+
+            with (
+                mock.patch.dict(os.environ, {"V2C_FORCE_PROD": "1", "V2C_FORCE_DEV": ""}, clear=False),
+                mock.patch.object(paths, "DATA_DIR", fake_data),
+                mock.patch.object(paths, "PROJECT_DIR", fake_proj),
+                mock.patch.object(downloader, "DATA_DIR", fake_data),
+            ):
+                self.assertEqual(paths.get_bin_dir(), fake_data / "bin")
+                dest = downloader._resolve_dest_dir(None)
+                self.assertEqual(dest, fake_data / "bin")
+                self.assertTrue(dest.is_dir())
+
+                # In prod mode, ignore PROJECT_DIR/bin and fall back to PATH if DATA_DIR/bin empty
+                with mock.patch("shutil.which", return_value="/usr/bin/xray"):
+                    self.assertEqual(paths._find_bin("xray"), Path("/usr/bin/xray"))
+
+                # Once DATA_DIR/bin has xray, it MUST win over PATH and PROJECT_DIR/bin
+                data_xray = fake_data / "bin" / "xray"
+                data_xray.write_bytes(b"data")
+                with mock.patch("shutil.which", return_value="/usr/bin/xray"):
+                    self.assertEqual(paths._find_bin("xray"), data_xray)
+
+            with (
+                mock.patch.dict(os.environ, {"V2C_FORCE_PROD": "", "V2C_FORCE_DEV": "1"}, clear=False),
+                mock.patch.object(paths, "DATA_DIR", fake_data),
+                mock.patch.object(paths, "PROJECT_DIR", fake_proj),
+            ):
+                self.assertEqual(paths.get_bin_dir(), fake_proj / "bin")
+                # In dev mode: PROJECT_DIR/bin > DATA_DIR/bin > PATH
+                with mock.patch("shutil.which", return_value="/usr/bin/xray"):
+                    self.assertEqual(paths._find_bin("xray"), proj_xray)
+                proj_xray.unlink()
+                with mock.patch("shutil.which", return_value="/usr/bin/xray"):
+                    self.assertEqual(paths._find_bin("xray"), fake_data / "bin" / "xray")
+                (fake_data / "bin" / "xray").unlink()
+                with mock.patch("shutil.which", return_value="/usr/bin/xray"):
+                    self.assertEqual(paths._find_bin("xray"), Path("/usr/bin/xray"))
+
 
 if __name__ == "__main__":
     unittest.main()

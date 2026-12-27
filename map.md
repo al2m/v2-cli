@@ -18,7 +18,7 @@ v2rayN-cli/
 │   ├── __init__.py             # Инициализация пакета v2c
 │   ├── __main__.py             # Точка входа для `python -m v2c`
 │   ├── cli.py                  # CLI: --start, --stop, status, up, down, update, add, hwid + sudo
-│   ├── paths.py                # XDG-пути, порты (10808/10812/9090) и поиск xray / sing-box
+│   ├── paths.py                # XDG-пути, is_frozen_build/get_bin_dir, порты и приоритет поиска ядер
 │   ├── db.py                   # SQLite3 (WAL + FK): kv, subscriptions, servers, traffic_*, bypass_*
 │   ├── core/
 │   │   ├── __init__.py         # Публичный реэкспорт ядра (engine, config_gen, downloader, settings)

@@ -6,7 +6,6 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from ..paths import (
-    BIN_DIR,
     LOCAL_CLASH_PORT,
     LOCAL_METRICS_PORT,
     LOCAL_PROXY_HOST,
@@ -17,6 +16,7 @@ from ..paths import (
     XRAY_CFG,
     ensure_dirs,
     find_xray_bin,
+    get_bin_dir,
 )
 from .bypass import build_singbox_bypass_rules
 from .settings import DEFAULT_SETTINGS
@@ -276,7 +276,7 @@ def build_singbox_config(
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
 
-    xray_bin = str(Path(xray_bin_path or find_xray_bin() or (BIN_DIR / "xray")).resolve())
+    xray_bin = str(Path(xray_bin_path or find_xray_bin() or (get_bin_dir() / "xray")).resolve())
     tun_ip = TUN_ADDR.split("/", 1)[0]
     ipv6_mode = str(cfg_s.get("ipv6_mode") or "prefer_ipv4")
     log_level = str(cfg_s.get("log_level") or "warning")

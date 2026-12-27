@@ -1,14 +1,36 @@
 """XDG paths and binary discovery for v2c."""
 import os
 import shutil
+import sys
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-BIN_DIR = PROJECT_DIR / "bin"
 
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "v2c"
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "v2c"
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "v2c"
+
+
+def is_frozen_build() -> bool:
+    """Return True for compiled/frozen production binaries (Nuitka / PyInstaller)."""
+    if os.environ.get("V2C_FORCE_PROD") == "1":
+        return True
+    if os.environ.get("V2C_FORCE_DEV") == "1":
+        return False
+    if getattr(sys, "frozen", False) or "__compiled__" in globals():
+        return True
+    pkg = sys.modules.get("v2c")
+    return bool(pkg is not None and "__compiled__" in vars(pkg))
+
+
+def get_bin_dir() -> Path:
+    """Return persistent bin dir (DATA_DIR / 'bin' in prod, PROJECT_DIR / 'bin' in dev)."""
+    if is_frozen_build():
+        return DATA_DIR / "bin"
+    return PROJECT_DIR / "bin"
+
+
+BIN_DIR = get_bin_dir()
 
 DB_FILE = STATE_DIR / "v2c.db"
 LOCK_FILE = STATE_DIR / "v2c.lock"
@@ -34,15 +56,16 @@ def ensure_dirs():
 
 
 def _find_bin(name: str) -> Path | None:
-    local = BIN_DIR / name
-    if local.is_file():
-        return local
-    found = shutil.which(name)
-    if found:
-        return Path(found)
+    if not is_frozen_build():
+        local = PROJECT_DIR / "bin" / name
+        if local.is_file():
+            return local
     data_bin = DATA_DIR / "bin" / name
     if data_bin.is_file():
         return data_bin
+    found = shutil.which(name)
+    if found:
+        return Path(found)
     return None
 
 
