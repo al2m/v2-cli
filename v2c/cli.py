@@ -127,8 +127,7 @@ def _cmd_hwid(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
-        run_tui()
-        return 0
+        return run_tui()
     cmd, rest = args[0], args[1:]
     try:
         if cmd == "status":

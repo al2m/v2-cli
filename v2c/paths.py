@@ -11,6 +11,7 @@ STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state
 DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "v2c"
 
 DB_FILE = STATE_DIR / "v2c.db"
+LOCK_FILE = STATE_DIR / "v2c.lock"
 XRAY_CFG = STATE_DIR / "xray.json"
 SINGBOX_CFG = STATE_DIR / "singbox_tun.json"
 XRAY_PID = STATE_DIR / "xray.pid"

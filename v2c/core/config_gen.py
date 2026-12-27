@@ -211,6 +211,7 @@ def build_singbox_config(
     xray_bin_path: str | None = None,
     bypass_profile: dict | None = None,
     settings: dict | None = None,
+    server_host: str | None = None,
 ) -> Path:
     """Generate a minimal standalone sing-box 1.14.0 TUN config forwarding to local xray."""
     cfg_s = {**DEFAULT_SETTINGS, **(settings or {})}
@@ -241,13 +242,22 @@ def build_singbox_config(
         tun_addrs = [TUN_ADDR]
         base_dns_rules = [{"action": "predefined", "rcode": "NOERROR", "query_type": [64, 65]}]
 
+    host_clean = str(server_host or "").strip()
+    core_dns_rules: list[dict] = [
+        {"process_name": ["xray"], "server": "direct-dns-1"},
+        {"process_path": [xray_bin], "server": "direct-dns-1"},
+    ]
+    if host_clean and not _is_ip(host_clean):
+        core_dns_rules.append({"domain": [host_clean], "server": "direct-dns-1"})
     bypass_route_rules, bypass_dns_rules, route_final, dns_final = build_singbox_bypass_rules(bypass_profile)
-    dns_rules = base_dns_rules + bypass_dns_rules
+    dns_rules = base_dns_rules + core_dns_rules + bypass_dns_rules
     route_rules = [
         {"ip_cidr": [f"{tun_ip}/32"], "action": "reject", "method": "drop"},
         {"outbound": "direct", "process_path": [xray_bin]},
+        {"outbound": "direct", "process_name": ["xray"]},
         {"action": "sniff"},
         {"type": "logical", "mode": "or", "rules": [{"port": [53]}, {"protocol": ["dns"]}], "action": "hijack-dns"},
+        {"outbound": "direct", "ip_cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]},
     ] + bypass_route_rules
     cfg = {
         "log": log_cfg,

@@ -51,6 +51,7 @@ v2rayN-cli/
     ├── test_parsers.py         # Тесты URI-парсеров и заголовков подписок
     ├── test_settings.py        # Тесты настроек, валидации DNS, IPv6, матрица sing-box/xray check
     ├── test_stats.py           # Тесты traffic_stats, app_traffic, нормализации и фильтрации ядер
+    ├── test_tui_sel.py         # Тесты сохранения курсора сервера при авто/ручном обновлении подписок
     └── test_updater.py         # Тесты dev/prod детекта, version.json, SHA-256/ELF и футера [r]
 ```
 
@@ -95,7 +96,7 @@ v2rayN-cli/
   - `parsers.py`: `parse_uri`, `parse_sub_body`, `parse_vless_uri`, `parse_trojan_uri`, `parse_vmess_uri`, `parse_ss_uri`, `parse_userinfo`, `decode_profile_title`, `is_dummy_node`.
   - `store.py`: `list_subscriptions`, `add_subscription`, `update_subscription`, `delete_subscription`, `get_active_sub_id`, `set_active_sub_id`.
 - **`v2c/tui/`**
-  - `app.py`: `V2CTui`, `run_tui` (отключение `IXON` для `Ctrl+Q`, `ESCDELAY=25`, `_modal_sudo_password`, 2-строчный футер).
+  - `app.py`: `V2CTui`, `acquire_tui_lock`, `release_tui_lock`, `run_tui` (локфайл `v2c.lock`, отключение `IXON` для `Ctrl+Q`, `ESCDELAY=25`, `_modal_sudo_password`, 2-строчный футер).
   - `bypass_view.py`: `BypassState`, `render_bypass_view` (профили и исключения 30%/70%, inline-ввод без `normalize_key`).
   - `settings_view.py`: `SettingsState`, `render_settings_view` (11 строк, один динамический статус на строку ядра).
   - `stats_view.py`: `render_stats_view` (список приложений с `%` + круговая donut-диаграмма с коррекцией пропорций).

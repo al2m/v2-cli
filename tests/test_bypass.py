@@ -41,10 +41,26 @@ class TestBypass(unittest.TestCase):
         # Delete profile -> cascades exceptions and clears active_bypass_profile_id
         db.delete_bypass_profile(pid, db_path=self.db_path)
         self.assertIsNone(db.get_active_bypass_profile_id(db_path=self.db_path))
-        self.assertEqual(db.list_bypass_profiles(db_path=self.db_path), [])
+        self.assertEqual([p["id"] for p in db.list_bypass_profiles(db_path=self.db_path) if p["id"] == pid], [])
         with db.get_conn(self.db_path) as con:
             cnt = con.execute("SELECT COUNT(*) FROM bypass_exceptions").fetchone()[0]
         self.assertEqual(cnt, 0)
+
+    def test_default_bypass_profiles_seeded_idempotently(self):
+        profs = db.list_bypass_profiles(db_path=self.db_path)
+        self.assertEqual(
+            [(p["name"], p["mode"], len(p["exceptions"])) for p in profs],
+            [("allVPN", "tunnel", 0), ("allDIRECT", "direct", 0)],
+        )
+        active = db.get_active_bypass_profile(db_path=self.db_path)
+        self.assertIsNotNone(active)
+        self.assertEqual(active["name"], "allVPN")
+        # Force re-init bypassing _INIT_DONE cache -> no duplicates, custom edits preserved
+        db.update_bypass_profile(profs[0]["id"], name="CustomVPN", db_path=self.db_path)
+        db._INIT_DONE.discard(self.db_path.resolve())
+        db.init_db(self.db_path)
+        profs2 = db.list_bypass_profiles(db_path=self.db_path)
+        self.assertEqual([(p["name"], p["mode"]) for p in profs2], [("CustomVPN", "tunnel"), ("allDIRECT", "direct")])
 
     def test_parse_apps_and_targets(self):
         names, paths = parse_apps("steam, /usr/bin/cs2; qbittorrent\nsteam\n/usr/bin/cs2")

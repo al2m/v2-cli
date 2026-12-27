@@ -137,6 +137,42 @@ class TestConfigGen(unittest.TestCase):
             scfg["dns"].get("rules", []),
         )
 
+    def test_singbox_no_bypass_has_lan_xray_name_and_direct_dns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            real_bin = Path(tmp) / "xray"
+            real_bin.write_bytes(b"")
+            canonical = str(real_bin.resolve())
+            s_path = Path(tmp) / "singbox.json"
+            build_singbox_config(
+                out_path=s_path,
+                xray_bin_path=str(real_bin),
+                bypass_profile=None,
+                server_host="edge.example.com",
+            )
+            scfg = json.loads(s_path.read_text(encoding="utf-8"))
+        rr = scfg["route"]["rules"]
+        dr = scfg["dns"]["rules"]
+        self.assertIn({"outbound": "direct", "process_name": ["xray"]}, rr)
+        self.assertIn(
+            {"outbound": "direct", "ip_cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]},
+            rr,
+        )
+        self.assertIn({"process_name": ["xray"], "server": "direct-dns-1"}, dr)
+        self.assertIn({"process_path": [canonical], "server": "direct-dns-1"}, dr)
+        self.assertIn({"domain": ["edge.example.com"], "server": "direct-dns-1"}, dr)
+        # Ensure xray direct rules sit before hijack-dns, and LAN direct sits after hijack-dns
+        hijack_idx = next(i for i, r in enumerate(rr) if r.get("action") == "hijack-dns")
+        lan_idx = rr.index({"outbound": "direct", "ip_cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]})
+        name_idx = rr.index({"outbound": "direct", "process_name": ["xray"]})
+        self.assertGreater(lan_idx, hijack_idx)
+        self.assertLess(name_idx, hijack_idx)
+        # IP server_host should not emit domain rule
+        with tempfile.TemporaryDirectory() as tmp:
+            s_path = Path(tmp) / "singbox_ip.json"
+            build_singbox_config(out_path=s_path, server_host="1.2.3.4")
+            scfg_ip = json.loads(s_path.read_text(encoding="utf-8"))
+        self.assertFalse(any("domain" in r for r in scfg_ip["dns"]["rules"]))
+
     def test_build_xray_and_singbox_configs(self):
         srv = {
             "protocol": "vless",

@@ -163,6 +163,24 @@ def init_db(db_path: Path | str | None = None, migrate: bool = False):
         row = con.execute("SELECT value FROM kv WHERE key='hwid'").fetchone()
         if not row or not row["value"]:
             con.execute("INSERT OR REPLACE INTO kv (key, value) VALUES ('hwid', ?)", (str(uuid.uuid4()),))
+        bp_cnt = con.execute("SELECT COUNT(*) FROM bypass_profiles").fetchone()[0]
+        if bp_cnt == 0:
+            now = int(time.time())
+            cur = con.execute(
+                "INSERT INTO bypass_profiles (name, mode, sort_order, updated_at) VALUES (?, ?, ?, ?)",
+                ("allVPN", "tunnel", 0, now),
+            )
+            vpn_id = int(cur.lastrowid)
+            con.execute(
+                "INSERT INTO bypass_profiles (name, mode, sort_order, updated_at) VALUES (?, ?, ?, ?)",
+                ("allDIRECT", "direct", 1, now),
+            )
+            arow = con.execute("SELECT value FROM kv WHERE key='active_bypass_profile_id'").fetchone()
+            if not arow or not arow["value"]:
+                con.execute(
+                    "INSERT OR REPLACE INTO kv (key, value) VALUES ('active_bypass_profile_id', ?)",
+                    (str(vpn_id),),
+                )
     _INIT_DONE.add(resolved)
 
 

@@ -201,20 +201,43 @@ def start_xray(server: dict, settings: dict | None = None, db_path: Path | str |
     return _spawn_xray_existing_cfg()
 
 
+def _get_xray_server_host() -> str:
+    if not XRAY_CFG.is_file():
+        return ""
+    try:
+        xcfg = json.loads(XRAY_CFG.read_text(encoding="utf-8"))
+        for ob in xcfg.get("outbounds") or []:
+            if ob.get("tag") != "proxy":
+                continue
+            s = ob.get("settings") or {}
+            if s.get("address"):
+                return str(s["address"]).strip()
+            for key in ("vnext", "servers"):
+                arr = s.get(key) or []
+                if arr and isinstance(arr[0], dict) and arr[0].get("address"):
+                    return str(arr[0]["address"]).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def start_singbox(
     bypass_profile: dict | None = None,
     db_path: Path | str | None = None,
     settings: dict | None = None,
+    server_host: str | None = None,
 ) -> int:
     ensure_dirs()
     sb_bin = ensure_singbox()
     profile = bypass_profile if bypass_profile is not None else get_active_bypass_profile(db_path=db_path)
     cfg_s = settings if settings is not None else get_settings(db_path=db_path)
+    host = server_host if server_host is not None else _get_xray_server_host()
     build_singbox_config(
         out_path=SINGBOX_CFG,
         xray_bin_path=str(find_xray_bin() or ensure_xray()),
         bypass_profile=profile,
         settings=cfg_s,
+        server_host=host,
     )
     setsid_bin = shutil.which("setsid")
     if setsid_bin:
@@ -263,7 +286,7 @@ def connect(server: dict, db_path: Path | str | None = None):
         raise
     if not same_tun:
         stop_singbox()
-        start_singbox(db_path=db_path, settings=cfg_s)
+        start_singbox(db_path=db_path, settings=cfg_s, server_host=str(server.get("address") or ""))
     set_kv("active_remarks", str(server.get("remarks") or ""), db_path=db_path)
 
 

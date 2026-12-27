@@ -1,6 +1,7 @@
 """Curses TUI for v2-cli (v2c)."""
 import concurrent.futures
 import curses
+import fcntl
 import os
 import signal
 import socket
@@ -13,6 +14,7 @@ from pathlib import Path
 
 from .. import db
 from ..core import engine
+from ..paths import LOCK_FILE
 from ..core.downloader import check_core_update
 from ..core.settings import get_settings
 from ..core.updater import check_app_update, download_and_install_update, get_app_version, is_prod_build
@@ -167,6 +169,16 @@ class V2CTui:
             if rem:
                 db.set_kv("last_server_remarks", rem)
 
+    def _restore_sel(self, preferred_rem: str = ""):
+        srvs = self._servers()
+        self.sel = first_selectable(srvs) if srvs else 0
+        target = preferred_rem or db.get_kv("last_server_remarks", "") or db.get_kv("active_remarks", "") or ""
+        if target:
+            for i, srv in enumerate(srvs):
+                if is_selectable(srv) and (srv.get("remarks") or "") == target:
+                    self.sel = i
+                    break
+
     def _load_data(self):
         self.subs = list_subscriptions()
         aid = get_active_sub_id()
@@ -175,14 +187,7 @@ class V2CTui:
             if s["id"] == aid:
                 self.sub_idx = i
                 break
-        srvs = self._servers()
-        self.sel = first_selectable(srvs) if srvs else 0
-        last_rem = db.get_kv("last_server_remarks", "") or db.get_kv("active_remarks", "") or ""
-        if last_rem:
-            for i, srv in enumerate(srvs):
-                if is_selectable(srv) and (srv.get("remarks") or "") == last_rem:
-                    self.sel = i
-                    break
+        self._restore_sel()
         self.scroll = 0
 
     def _colors(self) -> dict:
@@ -469,9 +474,12 @@ class V2CTui:
 
         def _done(res):
             subs, cnt, errs = res
+            cur_srvs = self._servers()
+            cur_rem = ""
+            if cur_srvs and 0 <= self.sel < len(cur_srvs) and is_selectable(cur_srvs[self.sel]):
+                cur_rem = cur_srvs[self.sel].get("remarks") or ""
             self.subs = subs
-            srvs = self._servers()
-            self.sel = first_selectable(srvs) if srvs else 0
+            self._restore_sel(cur_rem)
             if errs:
                 self.next_auto_update = time.time() + AUTO_UPDATE_RETRY_SEC
                 self.log(f"Обновлено ({cnt} серв.), ошибки: {errs[0]}")
@@ -1242,7 +1250,42 @@ class V2CTui:
             self._save_last_server()
 
 
-def run_tui():
+def acquire_tui_lock(lock_path: Path | None = None):
+    """Acquire non-blocking exclusive flock for interactive TUI."""
+    path = Path(lock_path) if lock_path is not None else LOCK_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fh.seek(0)
+        fh.truncate()
+        fh.write(f"{os.getpid()}\n")
+        fh.flush()
+        return fh
+    except OSError:
+        fh.close()
+        return None
+
+
+def release_tui_lock(fh):
+    if fh is None:
+        return
+    try:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        fh.close()
+    except OSError:
+        pass
+
+
+def run_tui() -> int:
+    lock_fh = acquire_tui_lock()
+    if lock_fh is None:
+        print("v2c уже запущен в другом окне.", file=sys.stderr)
+        return 1
+
     os.environ.setdefault("ESCDELAY", "25")
 
     def _sigint(_signum, _frame):
@@ -1250,16 +1293,6 @@ def run_tui():
 
     fd = None
     saved_term = None
-    if sys.stdin.isatty():
-        try:
-            fd = sys.stdin.fileno()
-            saved_term = termios.tcgetattr(fd)
-            attrs = termios.tcgetattr(fd)
-            attrs[0] &= ~termios.IXON  # allow Ctrl+Q (\x11) through to curses
-            termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
-        except Exception:
-            fd, saved_term = None, None
-
     holder: dict = {}
 
     def _entry(stdscr):
@@ -1269,6 +1302,15 @@ def run_tui():
 
     prev = signal.signal(signal.SIGINT, _sigint)
     try:
+        if sys.stdin.isatty():
+            try:
+                fd = sys.stdin.fileno()
+                saved_term = termios.tcgetattr(fd)
+                attrs = termios.tcgetattr(fd)
+                attrs[0] &= ~termios.IXON  # allow Ctrl+Q (\x11) through to curses
+                termios.tcsetattr(fd, termios.TCSADRAIN, attrs)
+            except Exception:
+                fd, saved_term = None, None
         curses.wrapper(_entry)
     except KeyboardInterrupt:
         pass
@@ -1279,6 +1321,7 @@ def run_tui():
                 termios.tcsetattr(fd, termios.TCSADRAIN, saved_term)
             except Exception:
                 pass
+        release_tui_lock(lock_fh)
     ui = holder.get("ui")
     if ui is not None and ui.restart_requested:
         if ui.is_prod:
@@ -1287,3 +1330,4 @@ def run_tui():
             os.execv(sys.executable, [sys.executable, "-m", "v2c", *sys.argv[1:]])
         else:
             os.execv(sys.executable, [sys.executable, *sys.argv])
+    return 0

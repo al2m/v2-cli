@@ -23,7 +23,7 @@ class TestUpdater(unittest.TestCase):
         with mock.patch.dict(os.environ, {"V2C_FORCE_PROD": "", "V2C_FORCE_DEV": ""}, clear=False):
             self.assertFalse(updater.is_prod_build())
         self.assertEqual(updater.get_app_version(), v2c.__version__)
-        self.assertEqual(v2c.__version__, "0.2.0")
+        self.assertRegex(v2c.__version__, r"^\d+\.\d+\.\d+$")
 
     def test_check_app_update_cases(self):
         self.assertIsNone(updater.check_app_update(url=""))
