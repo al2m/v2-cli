@@ -1,6 +1,7 @@
 """Standalone Xray & sing-box config generators for v2c."""
 import ipaddress
 import json
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -33,6 +34,54 @@ def _is_ip(host: str) -> bool:
         return True
     except ValueError:
         return False
+
+
+def resolve_server_ips(host: str) -> list[str]:
+    """Resolve VPN server hostname to unique non-loopback IPv4/IPv6 strings."""
+    clean = str(host or "").strip()
+    if not clean:
+        return []
+    try:
+        ip = ipaddress.ip_address(clean)
+        return [] if (ip.is_loopback or ip.is_unspecified) else [str(ip)]
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(clean, None, type=socket.SOCK_STREAM)
+    except OSError:
+        return []
+    v4: list[str] = []
+    v6: list[str] = []
+    seen: set[str] = set()
+    for info in infos:
+        raw_ip = info[4][0]
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError:
+            continue
+        if ip.is_loopback or ip.is_unspecified:
+            continue
+        s = str(ip)
+        if s in seen:
+            continue
+        seen.add(s)
+        (v4 if ip.version == 4 else v6).append(s)
+    return v4 + v6
+
+
+def _ips_to_cidrs(ips: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in ips or []:
+        try:
+            ip = ipaddress.ip_address(str(raw).strip())
+        except ValueError:
+            continue
+        cidr = f"{ip}/32" if ip.version == 4 else f"{ip}/128"
+        if cidr not in seen:
+            seen.add(cidr)
+            out.append(cidr)
+    return out
 
 
 def _parse_json_obj(val) -> dict:
@@ -131,6 +180,7 @@ def build_xray_config(
     server: dict,
     out_path: Path | str | None = None,
     settings: dict | None = None,
+    server_ips: list[str] | None = None,
 ) -> Path:
     """Generate a minimal standalone xray.json for the given server."""
     cfg_s = {**DEFAULT_SETTINGS, **(settings or {})}
@@ -141,6 +191,9 @@ def build_xray_config(
         target.parent.mkdir(parents=True, exist_ok=True)
 
     server_host = str(server.get("address") or "").strip()
+    hosts = dict(COMMON_HOSTS)
+    if server_host and not _is_ip(server_host) and server_ips:
+        hosts[server_host] = list(server_ips)
     dns_servers: list = [
         {"address": "119.29.29.29", "domains": ["full:cloudflare-dns.com"], "skipFallback": True},
     ]
@@ -164,7 +217,7 @@ def build_xray_config(
         "log": {"loglevel": str(cfg_s.get("log_level") or "warning")},
         "stats": {},
         "metrics": {"listen": f"{LOCAL_PROXY_HOST}:{LOCAL_METRICS_PORT}"},
-        "dns": {"hosts": COMMON_HOSTS, "servers": dns_servers, "tag": "dns-module"},
+        "dns": {"hosts": hosts, "servers": dns_servers, "tag": "dns-module"},
         "inbounds": [{
             "tag": "mixed-in",
             "port": LOCAL_PROXY_PORT,
@@ -212,6 +265,8 @@ def build_singbox_config(
     bypass_profile: dict | None = None,
     settings: dict | None = None,
     server_host: str | None = None,
+    server_ips: list[str] | None = None,
+    sub_hosts: list[str] | None = None,
 ) -> Path:
     """Generate a minimal standalone sing-box 1.14.0 TUN config forwarding to local xray."""
     cfg_s = {**DEFAULT_SETTINGS, **(settings or {})}
@@ -243,22 +298,54 @@ def build_singbox_config(
         base_dns_rules = [{"action": "predefined", "rcode": "NOERROR", "query_type": [64, 65]}]
 
     host_clean = str(server_host or "").strip()
+    exclude_ips = list(server_ips) if server_ips else ([host_clean] if (host_clean and _is_ip(host_clean)) else [])
+    exclude_cidrs = _ips_to_cidrs(exclude_ips)
+    clean_sub_hosts: list[str] = []
+    seen_sub: set[str] = set()
+    for raw_h in sub_hosts or []:
+        h = str(raw_h or "").strip().lower().rstrip(".")
+        if h and h != "localhost" and not _is_ip(h) and h not in seen_sub:
+            seen_sub.add(h)
+            clean_sub_hosts.append(h)
     core_dns_rules: list[dict] = [
         {"process_name": ["xray"], "server": "direct-dns-1"},
         {"process_path": [xray_bin], "server": "direct-dns-1"},
     ]
     if host_clean and not _is_ip(host_clean):
         core_dns_rules.append({"domain": [host_clean], "server": "direct-dns-1"})
+    if clean_sub_hosts:
+        core_dns_rules.append({"domain": clean_sub_hosts, "server": "direct-dns-1"})
     bypass_route_rules, bypass_dns_rules, route_final, dns_final = build_singbox_bypass_rules(bypass_profile)
+    if str(cfg_s.get("dns_resolve_mode") or "direct") == "direct":
+        dns_final = "direct-dns-1"
     dns_rules = base_dns_rules + core_dns_rules + bypass_dns_rules
     route_rules = [
         {"ip_cidr": [f"{tun_ip}/32"], "action": "reject", "method": "drop"},
         {"outbound": "direct", "process_path": [xray_bin]},
         {"outbound": "direct", "process_name": ["xray"]},
+    ]
+    if exclude_cidrs:
+        route_rules.append({"outbound": "direct", "ip_cidr": exclude_cidrs})
+    route_rules += [
         {"action": "sniff"},
         {"type": "logical", "mode": "or", "rules": [{"port": [53]}, {"protocol": ["dns"]}], "action": "hijack-dns"},
         {"outbound": "direct", "ip_cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]},
-    ] + bypass_route_rules
+    ]
+    if clean_sub_hosts:
+        route_rules.append({"outbound": "direct", "domain": clean_sub_hosts})
+    route_rules += bypass_route_rules
+    tun_inbound: dict = {
+        "type": "tun",
+        "tag": "tun",
+        "interface_name": TUN_IFACE,
+        "address": tun_addrs,
+        "mtu": 1500,
+        "auto_route": True,
+        "strict_route": bool(cfg_s.get("strict_route", True)),
+        "stack": str(cfg_s.get("tun_stack") or "system"),
+    }
+    if exclude_cidrs:
+        tun_inbound["route_exclude_address"] = exclude_cidrs
     cfg = {
         "log": log_cfg,
         "dns": {
@@ -272,16 +359,7 @@ def build_singbox_config(
             "strategy": dns_strategy,
             "rules": dns_rules,
         },
-        "inbounds": [{
-            "type": "tun",
-            "tag": "tun",
-            "interface_name": TUN_IFACE,
-            "address": tun_addrs,
-            "mtu": 1500,
-            "auto_route": True,
-            "strict_route": bool(cfg_s.get("strict_route", True)),
-            "stack": str(cfg_s.get("tun_stack") or "system"),
-        }],
+        "inbounds": [tun_inbound],
         "outbounds": [
             {"type": "socks", "tag": "proxy", "server": LOCAL_PROXY_HOST, "server_port": LOCAL_PROXY_PORT, "version": "5"},
             {"type": "direct", "tag": "direct"},

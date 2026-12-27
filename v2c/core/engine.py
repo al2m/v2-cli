@@ -8,8 +8,9 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
-from ..db import get_active_bypass_profile, get_kv, set_kv
+from ..db import get_active_bypass_profile, get_conn, get_kv, init_db, set_kv
 from ..paths import (
     LOCAL_PROXY_HOST,
     LOCAL_PROXY_PORT,
@@ -22,7 +23,7 @@ from ..paths import (
     ensure_dirs,
     find_xray_bin,
 )
-from .config_gen import build_singbox_config, build_xray_config
+from .config_gen import _ips_to_cidrs, build_singbox_config, build_xray_config, resolve_server_ips
 from .downloader import ensure_singbox, ensure_xray
 from .settings import get_settings
 
@@ -193,32 +194,87 @@ def _spawn_xray_existing_cfg() -> int:
     raise RuntimeError(f"xray не открыл порт {LOCAL_PROXY_HOST}:{LOCAL_PROXY_PORT}")
 
 
-def start_xray(server: dict, settings: dict | None = None, db_path: Path | str | None = None) -> int:
+def start_xray(
+    server: dict,
+    settings: dict | None = None,
+    db_path: Path | str | None = None,
+    server_ips: list[str] | None = None,
+) -> int:
     ensure_dirs()
     ensure_xray()
     cfg_s = settings if settings is not None else get_settings(db_path=db_path)
-    build_xray_config(server, out_path=XRAY_CFG, settings=cfg_s)
+    build_xray_config(server, out_path=XRAY_CFG, settings=cfg_s, server_ips=server_ips)
     return _spawn_xray_existing_cfg()
 
 
-def _get_xray_server_host() -> str:
+def _get_xray_server_info() -> tuple[str, list[str]]:
     if not XRAY_CFG.is_file():
-        return ""
+        return "", []
     try:
         xcfg = json.loads(XRAY_CFG.read_text(encoding="utf-8"))
+        host = ""
         for ob in xcfg.get("outbounds") or []:
             if ob.get("tag") != "proxy":
                 continue
             s = ob.get("settings") or {}
             if s.get("address"):
-                return str(s["address"]).strip()
+                host = str(s["address"]).strip()
+                break
             for key in ("vnext", "servers"):
                 arr = s.get(key) or []
                 if arr and isinstance(arr[0], dict) and arr[0].get("address"):
-                    return str(arr[0]["address"]).strip()
+                    host = str(arr[0]["address"]).strip()
+                    break
+        cached = (xcfg.get("dns") or {}).get("hosts") or {}
+        ips = cached.get(host) if host and isinstance(cached.get(host), list) else []
+        return host, [str(x) for x in ips]
+    except Exception:
+        return "", []
+
+
+def _existing_route_excludes() -> set[str]:
+    if not SINGBOX_CFG.is_file():
+        return set()
+    try:
+        cfg = json.loads(SINGBOX_CFG.read_text(encoding="utf-8"))
+        for ib in cfg.get("inbounds") or []:
+            if ib.get("type") == "tun":
+                return set(str(x) for x in (ib.get("route_exclude_address") or []))
     except Exception:
         pass
-    return ""
+    return set()
+
+
+def _get_sub_hosts(db_path: Path | str | None = None) -> list[str]:
+    try:
+        init_db(db_path)
+        with get_conn(db_path) as con:
+            rows = con.execute("SELECT url FROM subscriptions").fetchall()
+    except Exception:
+        return []
+    hosts: list[str] = []
+    seen: set[str] = set()
+    for r in rows:
+        url = str(r["url"] or "").strip()
+        if not url:
+            continue
+        h = (urlparse(url).hostname or "").strip().lower().rstrip(".")
+        if h and h not in seen:
+            seen.add(h)
+            hosts.append(h)
+    return hosts
+
+
+def needs_singbox_restart(server: dict, db_path: Path | str | None = None) -> bool:
+    """Return True if switching to server requires restarting sing-box (sudo)."""
+    st = get_status(db_path=db_path)
+    if not (st["xray_pid"] and st["singbox_pid"] and not st["external"]):
+        return True
+    host = str(server.get("address") or "").strip()
+    ips = resolve_server_ips(host)
+    if not ips:
+        return False
+    return not set(_ips_to_cidrs(ips)).issubset(_existing_route_excludes())
 
 
 def start_singbox(
@@ -226,18 +282,23 @@ def start_singbox(
     db_path: Path | str | None = None,
     settings: dict | None = None,
     server_host: str | None = None,
+    server_ips: list[str] | None = None,
 ) -> int:
     ensure_dirs()
     sb_bin = ensure_singbox()
     profile = bypass_profile if bypass_profile is not None else get_active_bypass_profile(db_path=db_path)
     cfg_s = settings if settings is not None else get_settings(db_path=db_path)
-    host = server_host if server_host is not None else _get_xray_server_host()
+    cfg_host, cfg_ips = _get_xray_server_info()
+    host = server_host if server_host is not None else cfg_host
+    ips = server_ips if server_ips is not None else (cfg_ips or resolve_server_ips(host))
     build_singbox_config(
         out_path=SINGBOX_CFG,
         xray_bin_path=str(find_xray_bin() or ensure_xray()),
         bypass_profile=profile,
         settings=cfg_s,
         server_host=host,
+        server_ips=ips,
+        sub_hosts=_get_sub_hosts(db_path=db_path),
     )
     setsid_bin = shutil.which("setsid")
     if setsid_bin:
@@ -275,18 +336,24 @@ def connect(server: dict, db_path: Path | str | None = None):
     st = get_status(db_path=db_path)
     same_tun = bool(st["xray_pid"] and st["singbox_pid"] and not st["external"])
     cfg_s = get_settings(db_path=db_path)
+    server_host = str(server.get("address") or "").strip()
+    server_ips = resolve_server_ips(server_host)
+    if same_tun and server_ips:
+        needed = set(_ips_to_cidrs(server_ips))
+        if not needed.issubset(_existing_route_excludes()):
+            same_tun = False
     if st["external"]:
         _stop_external()
     stop_xray()
     try:
-        start_xray(server, settings=cfg_s, db_path=db_path)
+        start_xray(server, settings=cfg_s, db_path=db_path, server_ips=server_ips)
     except Exception:
         if same_tun:
             stop_singbox()
         raise
     if not same_tun:
         stop_singbox()
-        start_singbox(db_path=db_path, settings=cfg_s, server_host=str(server.get("address") or ""))
+        start_singbox(db_path=db_path, settings=cfg_s, server_host=server_host, server_ips=server_ips)
     set_kv("active_remarks", str(server.get("remarks") or ""), db_path=db_path)
 
 

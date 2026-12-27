@@ -4,17 +4,29 @@ import threading
 
 from .. import db
 from ..core.downloader import check_core_update, get_installed_version, update_core
-from ..core.settings import IPV6_MODES, LOG_LEVELS, TUN_STACKS, fmt_hours_ru, get_settings, set_setting
+from ..core.settings import (
+    DNS_RESOLVE_MODES,
+    IPV6_MODES,
+    LOG_LEVELS,
+    TUN_STACKS,
+    fmt_hours_ru,
+    get_settings,
+    set_setting,
+)
 from .widgets import clip_text, disp_width, draw_box, read_clipboard, safe_add
 
 VPN_DNS_PRESETS = ("1.1.1.1", "8.8.8.8")
 DIRECT_DNS_PRESETS = ("1.1.1.1", "77.88.8.8")
+DNS_RESOLVE_LABELS = {
+    "direct": "Вне туннеля (рекомендуется)",
+    "tunnel": "Внутри туннеля",
+}
 IPV6_LABELS = {
     "ipv4_only": "Только IPv4",
     "prefer_ipv4": "Предпочитать IPv4",
     "enabled": "Включено",
 }
-NUM_ROWS = 11
+NUM_ROWS = 12
 
 
 class SettingsState:
@@ -99,11 +111,11 @@ class SettingsState:
             self._save("vpn_dns", val, on_apply)
         elif self.sel == 1 and val:
             self._save("direct_dns", val, on_apply)
-        elif self.sel == 5:
+        elif self.sel == 6:
             digits = "".join(c for c in val if c.isdigit())
             if digits:
                 self._save("auto_update_hours", max(1, int(digits)), on_apply, reload_core=False)
-        elif self.sel == 8 and val:
+        elif self.sel == 9 and val:
             db.set_hwid(val)
             self.hwid = db.get_hwid_settings()["hwid"]
 
@@ -122,12 +134,12 @@ class SettingsState:
             pasted = read_clipboard()
             if pasted:
                 line = pasted.splitlines()[0].strip()
-                if self.sel == 5:
+                if self.sel == 6:
                     line = "".join(c for c in line if c.isdigit())
                 self.edit_buf += line
             return None
         if isinstance(ch, str) and ch.isprintable():
-            if self.sel == 5 and not ch.isdigit():
+            if self.sel == 6 and not ch.isdigit():
                 return None
             self.edit_buf += ch
         return None
@@ -169,16 +181,20 @@ class SettingsState:
                 else:
                     self._cycle_dns("direct_dns", DIRECT_DNS_PRESETS, delta, on_apply)
             elif self.sel == 2:
+                cur = self.settings.get("dns_resolve_mode") or "direct"
+                idx = DNS_RESOLVE_MODES.index(cur) if cur in DNS_RESOLVE_MODES else 0
+                self._save("dns_resolve_mode", DNS_RESOLVE_MODES[(idx + delta) % len(DNS_RESOLVE_MODES)], on_apply)
+            elif self.sel == 3:
                 cur = self.settings.get("tun_stack") or "system"
                 idx = TUN_STACKS.index(cur) if cur in TUN_STACKS else 0
                 self._save("tun_stack", TUN_STACKS[(idx + delta) % len(TUN_STACKS)], on_apply)
-            elif self.sel == 3:
-                self._save("strict_route", not bool(self.settings.get("strict_route", True)), on_apply)
             elif self.sel == 4:
+                self._save("strict_route", not bool(self.settings.get("strict_route", True)), on_apply)
+            elif self.sel == 5:
                 cur = self.settings.get("ipv6_mode") or "prefer_ipv4"
                 idx = IPV6_MODES.index(cur) if cur in IPV6_MODES else 1
                 self._save("ipv6_mode", IPV6_MODES[(idx + delta) % len(IPV6_MODES)], on_apply)
-            elif self.sel == 5:
+            elif self.sel == 6:
                 if is_enter:
                     self.editing = True
                     cur_h = int(self.settings.get("auto_update_hours") or 0)
@@ -186,20 +202,20 @@ class SettingsState:
                 else:
                     cur_h = int(self.settings.get("auto_update_hours") or 0)
                     self._save("auto_update_hours", 0 if cur_h > 0 else 1, on_apply, reload_core=False)
-            elif self.sel == 6:
+            elif self.sel == 7:
                 cur = self.settings.get("log_level") or "warning"
                 idx = LOG_LEVELS.index(cur) if cur in LOG_LEVELS else 0
                 self._save("log_level", LOG_LEVELS[(idx + delta) % len(LOG_LEVELS)], on_apply)
-            elif self.sel == 7:
+            elif self.sel == 8:
                 self._save("run_in_background", not bool(self.settings.get("run_in_background", True)), on_apply, reload_core=False)
-            elif self.sel == 8 and is_enter:
+            elif self.sel == 9 and is_enter:
                 self.editing = True
                 self.edit_buf = self.hwid
-            elif self.sel == 9 and is_enter:
-                self._start_core_action("xray", post_fn)
             elif self.sel == 10 and is_enter:
+                self._start_core_action("xray", post_fn)
+            elif self.sel == 11 and is_enter:
                 self._start_core_action("sing-box", post_fn)
-        elif ch in ("g", "G") and self.sel == 8:
+        elif ch in ("g", "G") and self.sel == 9:
             self.hwid = db.regen_hwid()
         return None
 
@@ -238,15 +254,16 @@ def _build_rows(st: SettingsState) -> list[tuple[str, str]]:
     return [
         ("1. VPN DNS:", _fmt_dns_row(str(s.get("vpn_dns") or "1.1.1.1"), VPN_DNS_PRESETS)),
         ("2. Direct DNS:", _fmt_dns_row(str(s.get("direct_dns") or "1.1.1.1"), DIRECT_DNS_PRESETS)),
-        ("3. TUN Stack:", _fmt_choices([(k, k) for k in TUN_STACKS], str(s.get("tun_stack") or "system"))),
-        ("4. Strict Route:", _fmt_choices([("on", "Включено"), ("off", "Выключено")], "on" if s.get("strict_route", True) else "off")),
-        ("5. IPv6:", _fmt_choices([(k, IPV6_LABELS[k]) for k in IPV6_MODES], str(s.get("ipv6_mode") or "prefer_ipv4"))),
-        ("6. Автообновление подписок:", auto_lbl),
-        ("7. Уровень логов:", _fmt_choices([(k, k) for k in LOG_LEVELS], str(s.get("log_level") or "warning"))),
-        ("8. Работать в фоне:", _fmt_choices([("on", "Включено"), ("off", "Выключено")], "on" if s.get("run_in_background", True) else "off")),
-        ("9. HWID:", f"{st.hwid}   [g] Сгенерировать"),
-        ("10. Xray:", f"{st.core_ver['xray']}    {_fmt_core_status(st, 'xray')}"),
-        ("11. sing-box:", f"{st.core_ver['sing-box']}    {_fmt_core_status(st, 'sing-box')}"),
+        ("3. Резолв DNS:", _fmt_choices([(k, DNS_RESOLVE_LABELS[k]) for k in DNS_RESOLVE_MODES], str(s.get("dns_resolve_mode") or "direct"))),
+        ("4. TUN Stack:", _fmt_choices([(k, k) for k in TUN_STACKS], str(s.get("tun_stack") or "system"))),
+        ("5. Strict Route:", _fmt_choices([("on", "Включено"), ("off", "Выключено")], "on" if s.get("strict_route", True) else "off")),
+        ("6. IPv6:", _fmt_choices([(k, IPV6_LABELS[k]) for k in IPV6_MODES], str(s.get("ipv6_mode") or "prefer_ipv4"))),
+        ("7. Автообновление подписок:", auto_lbl),
+        ("8. Уровень логов:", _fmt_choices([(k, k) for k in LOG_LEVELS], str(s.get("log_level") or "warning"))),
+        ("9. Работать в фоне:", _fmt_choices([("on", "Включено"), ("off", "Выключено")], "on" if s.get("run_in_background", True) else "off")),
+        ("10. HWID:", f"{st.hwid}   [g] Сгенерировать"),
+        ("11. Xray:", f"{st.core_ver['xray']}    {_fmt_core_status(st, 'xray')}"),
+        ("12. sing-box:", f"{st.core_ver['sing-box']}    {_fmt_core_status(st, 'sing-box')}"),
     ]
 
 

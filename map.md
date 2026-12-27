@@ -38,7 +38,7 @@ v2rayN-cli/
 │       ├── app.py              # Главный цикл curses, вкладки, пинг, sudo-модал, фоновый режим
 │       ├── bypass_view.py      # 2-панельный экран [b] Байпасс (профили и исключения, inline-редактор)
 │       ├── keymap.py           # Динамическая нормализация раскладки через libxkbcommon.so.0 (ctypes)
-│       ├── settings_view.py    # Экран [s] Настройки (11 пунктов + проверка/обновление ядер)
+│       ├── settings_view.py    # Экран [s] Настройки (12 пунктов + Резолв DNS + обновление ядер)
 │       ├── stats_view.py       # 2-панельный экран [t] Трафик (список приложений + donut-диаграмма)
 │       └── widgets.py          # Отрисовка рамок, безопасный вывод, буфер обмена, навигация
 └── tests/
@@ -86,10 +86,10 @@ v2rayN-cli/
 
 - **`v2c/core/`**
   - `bypass.py`: `parse_apps`, `parse_targets`, `build_singbox_bypass_rules` (строгие OR-правила + зеркальный приоритет DNS).
-  - `config_gen.py`: `build_outbound`, `build_xray_config`, `build_singbox_config` (IPv4-only / prefer IPv4 / IPv6, DoH/UDP DNS, `log.disabled`).
+  - `config_gen.py`: `resolve_server_ips`, `build_outbound`, `build_xray_config`, `build_singbox_config` (`route_exclude_address`, IPv4/IPv6, DoH/UDP DNS, `log.disabled`).
   - `downloader.py`: `ensure_xray`, `ensure_singbox`, `get_installed_version`, `check_core_update`, `update_core`.
-  - `engine.py`: `has_sudo_access`, `validate_sudo_password`, `connect`, `disconnect`, `apply_bypass`, `apply_settings`, `get_status`.
-  - `settings.py`: `DEFAULT_SETTINGS`, `get_settings`, `set_setting` (валидация IP/DoH DNS), `fmt_hours_ru`.
+  - `engine.py`: `has_sudo_access`, `validate_sudo_password`, `needs_singbox_restart`, `connect`, `disconnect`, `apply_bypass`, `apply_settings`, `get_status`.
+  - `settings.py`: `DEFAULT_SETTINGS`, `get_settings`, `set_setting` (валидация IP/DoH DNS, `dns_resolve_mode`), `fmt_hours_ru`.
   - `stats.py`: `parse_xray_vars`, `fetch_xray_counters`, `TrafficTracker`, `fetch_singbox_connections`, `normalize_app_name`, `is_internal_core_process`, `AppTrafficTracker`.
   - `updater.py`: `is_prod_build`, `get_app_version`, `check_app_update`, `download_and_install_update` (SHA-256 + ELF).
 - **`v2c/subs/`**
@@ -98,7 +98,7 @@ v2rayN-cli/
 - **`v2c/tui/`**
   - `app.py`: `V2CTui`, `acquire_tui_lock`, `release_tui_lock`, `run_tui` (локфайл `v2c.lock`, отключение `IXON` для `Ctrl+Q`, `ESCDELAY=25`, `_modal_sudo_password`, 2-строчный футер).
   - `bypass_view.py`: `BypassState`, `render_bypass_view` (профили и исключения 30%/70%, inline-ввод без `normalize_key`).
-  - `settings_view.py`: `SettingsState`, `render_settings_view` (11 строк, один динамический статус на строку ядра).
+  - `settings_view.py`: `SettingsState`, `render_settings_view` (12 строк, `Резолв DNS`, один динамический статус на строку ядра).
   - `stats_view.py`: `render_stats_view` (список приложений с `%` + круговая donut-диаграмма с коррекцией пропорций).
   - `keymap.py`: `detect_xkb_layouts` (env → niri → localectl), `build_layout_map`, `normalize_key`.
   - `widgets.py`: `safe_add`, `draw_box`, `clip_text`, `disp_width`, `fmt_bytes`, `fmt_date`, `read_clipboard`, `move_sel`.

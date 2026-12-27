@@ -12,7 +12,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from .. import db
+from .. import __version__, db
 from ..core import engine
 from ..paths import LOCK_FILE
 from ..core.downloader import check_core_update
@@ -399,8 +399,7 @@ class V2CTui:
         if is_up and active_rem and (srv.get("remarks") or "") == active_rem:
             self._action_disconnect()
             return
-        same_tun = bool(self.status.get("xray_pid") and self.status.get("singbox_pid") and not self.status.get("external"))
-        if (not same_tun or self.status.get("external")) and not self._ensure_sudo():
+        if engine.needs_singbox_restart(srv) and not self._ensure_sudo():
             return
         sub = self._active_sub()
         new_info = self._server_info_for(srv, sub)
@@ -697,7 +696,7 @@ class V2CTui:
         active = self.status.get("active_remarks") or "—"
         x = 1
         for seg, attr in (
-            ("v2c", self.c_hdr),
+            (f"v2c v{__version__}", self.c_hdr),
             ("  │  ", self.c_dim),
             (badge, battr),
             ("  │  ", self.c_dim),

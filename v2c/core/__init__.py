@@ -14,6 +14,7 @@ from .engine import (
     disconnect,
     get_status,
     has_sudo_access,
+    needs_singbox_restart,
     port_open,
     validate_sudo_password,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "disconnect",
     "get_status",
     "has_sudo_access",
+    "needs_singbox_restart",
     "port_open",
     "validate_sudo_password",
 ]

@@ -174,6 +174,44 @@ class TestSettingsAndIPv6(unittest.TestCase):
             res = subprocess.run([str(xb), "run", "-test", "-c", str(out)], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, msg=f"xray case {i} failed:\n{res.stderr}\n{res.stdout}")
 
+    def test_dns_resolve_mode_and_sub_hosts(self):
+        td = Path(self._tmp.name)
+        tunnel_prof = {
+            "mode": "tunnel",
+            "exceptions": [{"action": "proxy", "targets": "blocked.example.org"}],
+        }
+        # Default dns_resolve_mode == "direct" -> dns.final == "direct-dns-1",
+        # explicit proxy bypass rule STILL routes DNS to "remote-dns-1"
+        sb_def = json.loads(
+            build_singbox_config(
+                td / "sb_dir.json",
+                bypass_profile=tunnel_prof,
+                sub_hosts=["Sub.Example.com", "sub.example.com", "1.2.3.4"],
+            ).read_text()
+        )
+        self.assertEqual(sb_def["dns"]["final"], "direct-dns-1")
+        self.assertIn({"domain_suffix": ["blocked.example.org"], "server": "remote-dns-1"}, sb_def["dns"]["rules"])
+        self.assertIn({"domain": ["sub.example.com"], "server": "direct-dns-1"}, sb_def["dns"]["rules"])
+        rr = sb_def["route"]["rules"]
+        sub_idx = rr.index({"outbound": "direct", "domain": ["sub.example.com"]})
+        hijack_idx = next(i for i, r in enumerate(rr) if r.get("action") == "hijack-dns")
+        self.assertGreater(sub_idx, hijack_idx)
+
+        # dns_resolve_mode == "tunnel" -> dns.final == "remote-dns-1"
+        sb_tun = json.loads(
+            build_singbox_config(
+                td / "sb_tun.json",
+                bypass_profile=tunnel_prof,
+                settings={**DEFAULT_SETTINGS, "dns_resolve_mode": "tunnel"},
+            ).read_text()
+        )
+        self.assertEqual(sb_tun["dns"]["final"], "remote-dns-1")
+
+        sb = find_singbox_bin()
+        if sb:
+            res = subprocess.run([str(sb), "check", "-c", str(td / "sb_dir.json")], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

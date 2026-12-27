@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 
 from .. import db
 
+DNS_RESOLVE_MODES = ("direct", "tunnel")
 TUN_STACKS = ("system", "mixed", "gvisor")
 IPV6_MODES = ("ipv4_only", "prefer_ipv4", "enabled")
 LOG_LEVELS = ("warning", "error", "none")
@@ -12,6 +13,7 @@ LOG_LEVELS = ("warning", "error", "none")
 DEFAULT_SETTINGS: dict = {
     "vpn_dns": "1.1.1.1",
     "direct_dns": "1.1.1.1",
+    "dns_resolve_mode": "direct",
     "tun_stack": "system",
     "strict_route": True,
     "ipv6_mode": "prefer_ipv4",
@@ -49,6 +51,9 @@ def _coerce(key: str, raw) -> object:
             return max(0, int(raw))
         except (TypeError, ValueError):
             return DEFAULT_SETTINGS[key]
+    if key == "dns_resolve_mode":
+        v = str(raw or "").strip().lower()
+        return v if v in DNS_RESOLVE_MODES else DEFAULT_SETTINGS[key]
     if key == "tun_stack":
         v = str(raw or "").strip().lower()
         return v if v in TUN_STACKS else DEFAULT_SETTINGS[key]

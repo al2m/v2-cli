@@ -172,6 +172,33 @@ class TestConfigGen(unittest.TestCase):
             build_singbox_config(out_path=s_path, server_host="1.2.3.4")
             scfg_ip = json.loads(s_path.read_text(encoding="utf-8"))
         self.assertFalse(any("domain" in r for r in scfg_ip["dns"]["rules"]))
+        self.assertEqual(scfg_ip["inbounds"][0].get("route_exclude_address"), ["1.2.3.4/32"])
+        self.assertIn({"outbound": "direct", "ip_cidr": ["1.2.3.4/32"]}, scfg_ip["route"]["rules"])
+
+    def test_server_ips_exclude_and_xray_hosts(self):
+        srv = {
+            "protocol": "vless",
+            "address": "nl.example.com",
+            "port": 443,
+            "uuid": "u-1",
+            "network": "tcp",
+            "security": "tls",
+        }
+        ips = ["203.0.113.10", "2001:db8::10"]
+        with tempfile.TemporaryDirectory() as tmp:
+            x_path = Path(tmp) / "xray.json"
+            s_path = Path(tmp) / "singbox.json"
+            build_xray_config(srv, out_path=x_path, server_ips=ips)
+            build_singbox_config(out_path=s_path, server_host="nl.example.com", server_ips=ips)
+            xcfg = json.loads(x_path.read_text(encoding="utf-8"))
+            scfg = json.loads(s_path.read_text(encoding="utf-8"))
+        self.assertEqual(xcfg["dns"]["hosts"]["nl.example.com"], ips)
+        expected_cidrs = ["203.0.113.10/32", "2001:db8::10/128"]
+        self.assertEqual(scfg["inbounds"][0]["route_exclude_address"], expected_cidrs)
+        rr = scfg["route"]["rules"]
+        direct_ip_idx = rr.index({"outbound": "direct", "ip_cidr": expected_cidrs})
+        hijack_idx = next(i for i, r in enumerate(rr) if r.get("action") == "hijack-dns")
+        self.assertLess(direct_ip_idx, hijack_idx)
 
     def test_build_xray_and_singbox_configs(self):
         srv = {
