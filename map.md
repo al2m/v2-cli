@@ -10,46 +10,7 @@ v2rayN-cli/
 ├── LICENSE                     # Лицензия MIT
 ├── README.md                   # Документация, горячие клавиши, CLI и запуск тестов
 ├── map.md                      # Карта архитектуры, поток данных и шпаргалка по модулям
-├── go.mod / go.sum             # Go-модуль github.com/al2m/v2-cli (pure-Go: modernc.org/sqlite, bubbletea, lipgloss)
-├── cmd/v2c/
-│   └── main.go                 # Точка входа Go-бинарника (cli.Run + tui.Run)
-├── internal/
-│   ├── paths/
-│   │   ├── paths.go            # XDG-пути, BuildProd, порты, поиск ядер xray/sing-box
-│   │   └── paths_test.go
-│   ├── db/
-│   │   ├── db.go               # SQLite3 (modernc.org/sqlite, WAL + FK, 100% совместимая схема v2c.db)
-│   │   └── db_test.go
-│   ├── subs/
-│   │   ├── parsers.go          # Парсинг vless/trojan/vmess/ss URI, base64/plain, dummy-строк
-│   │   ├── store.go            # CRUD подписок, HTTP-обновление с HWID и fallback на локальный прокси
-│   │   └── subs_test.go
-│   ├── core/
-│   │   ├── settings.go         # Настройки в kv (DNS, stack, strict_route, IPv6, автообновление, фон)
-│   │   ├── bypass.go           # IDNA ParseTargets, OR-правила и зеркальный приоритет DNS
-│   │   ├── config_gen.go       # Генерация xray.json и singbox_tun.json
-│   │   ├── downloader.go       # Загрузка и проверка обновлений xray / sing-box
-│   │   ├── updater.go          # Самообновление с SHA-256 и проверкой ELF-магии
-│   │   ├── stats.go            # Счётчики xray / Clash API, группировка приложений
-│   │   ├── engine.go           # TUN lifecycle (setsid -f, /proc pgrep fallback, single-attempt sudo)
-│   │   ├── core_config_test.go
-│   │   └── core_runtime_test.go
-│   ├── cli/
-│   │   ├── cli.go              # Команды status, up/--start, down/--stop, update, add, hwid, --help, --version
-│   │   └── cli_test.go
-│   └── tui/
-│       ├── types.go            # Model, tea.Msg типы, хуки, загрузка состояния
-│       ├── actions.go          # Фоновые tea.Cmd (подключение, пинг, обновления, stats poll)
-│       ├── modals.go           # Модалки sudo, add URL, app update, dev debug menu
-│       ├── render.go           # Отрисовка главного экрана (вкладки, серверы, статус, подписка, события, футер)
-│       ├── app.go              # Init/Update/View, flock и Run() с syscall.Exec
-│       ├── bypass_view.go      # 2-панельный экран [b] Байпасс (inline-ввод без NormalizeKey)
-│       ├── settings_view.go    # 12-строчный экран [s] Настройки и обновление ядер
-│       ├── stats_view.go       # Экран [t] Трафик (donut chart, список приложений, квота)
-│       ├── keymap.go           # Динамический XKB-маппер без CGO
-│       ├── widgets.go          # DispWidth, ClipText, PadRight, Lipgloss Styles, Box/Overlay
-│       └── tui_test.go
-├── pyproject.toml              # Метаданные legacy Python-версии v2c
+├── pyproject.toml              # Метаданные пакета v2c (Python >= 3.11, stdlib only)
 ├── version.json                # Манифест релизов prod-самообновления (версия, URL, SHA-256)
 ├── docs/
 │   └── screenshot.jpg          # Скриншот интерфейса для README
