@@ -125,6 +125,8 @@ func ParseXrayVars(payload map[string]any) *Counters {
 	return &Counters{Up: up, Down: down}
 }
 
+var localHTTPTransport = &http.Transport{Proxy: nil}
+
 // FetchXrayCounters queries Xray /debug/vars without proxy.
 func FetchXrayCounters(host string, port int, timeout time.Duration) *Counters {
 	if host == "" {
@@ -137,7 +139,7 @@ func FetchXrayCounters(host string, port int, timeout time.Duration) *Counters {
 		timeout = 250 * time.Millisecond
 	}
 	u := fmt.Sprintf("http://%s:%d/debug/vars", host, port)
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: timeout}
+	client := &http.Client{Transport: localHTTPTransport, Timeout: timeout}
 	resp, err := client.Get(u)
 	if err != nil {
 		return nil
@@ -317,7 +319,7 @@ func FetchSingboxConnections(host string, port int, timeout time.Duration) ([]Co
 		timeout = 250 * time.Millisecond
 	}
 	u := fmt.Sprintf("http://%s:%d/connections", host, port)
-	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: timeout}
+	client := &http.Client{Transport: localHTTPTransport, Timeout: timeout}
 	resp, err := client.Get(u)
 	if err != nil {
 		return nil, false

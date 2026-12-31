@@ -116,13 +116,14 @@ func (m *Model) renderLeftPane(w, h int) []string {
 	if listH < 1 {
 		listH = 1
 	}
-	if m.sel < m.scroll {
-		m.scroll = m.sel
-	} else if m.sel >= m.scroll+listH {
-		m.scroll = m.sel - listH + 1
+	scroll := m.scroll
+	if m.sel < scroll {
+		scroll = m.sel
+	} else if m.sel >= scroll+listH {
+		scroll = m.sel - listH + 1
 	}
-	if m.scroll < 0 {
-		m.scroll = 0
+	if scroll < 0 {
+		scroll = 0
 	}
 
 	isUp := m.status.XrayPID > 0 || m.status.SingboxPID > 0
@@ -132,7 +133,7 @@ func (m *Model) renderLeftPane(w, h int) []string {
 	}
 
 	for row := 0; row < listH; row++ {
-		idx := m.scroll + row
+		idx := scroll + row
 		if idx >= len(srvs) {
 			break
 		}

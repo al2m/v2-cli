@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/al2m/v2-cli/internal/db"
@@ -242,6 +243,10 @@ func DrawBoxLines(w, h int, title string, lines []string, st Styles) []string {
 			content = lines[row]
 		}
 		vw := lipgloss.Width(content)
+		if vw > innerW {
+			content = ansi.Truncate(content, innerW, "")
+			vw = lipgloss.Width(content)
+		}
 		if vw < innerW {
 			content += strings.Repeat(" ", innerW-vw)
 		}

@@ -45,6 +45,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.adjustScroll()
 		return m, nil
 
 	case tickMsg:
@@ -116,6 +117,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.statsRows, _ = db.ListTrafficStats(50, "")
 			m.appRows, _ = db.ListAppTraffic(50, "")
 		}
+		return m, nil
+
+	case sudoResultMsg:
+		if m.modal != "sudo" || !m.sudoChecking {
+			return m, nil
+		}
+		m.sudoChecking = false
+		if msg.ok {
+			cb := m.sudoOnOK
+			m.sudoOnOK = nil
+			m.sudoErr = ""
+			m.modal = ""
+			if cb != nil {
+				return m, cb(&m)
+			}
+			return m, nil
+		}
+		errMsg := msg.errMsg
+		if errMsg == "" {
+			errMsg = "Неверный пароль, попробуйте ещё раз"
+		}
+		m.sudoErr = errMsg
 		return m, nil
 
 	case workerDoneMsg:
@@ -249,17 +272,23 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	switch {
 	case msg.Type == tea.KeyUp || k == "k":
 		m.sel = MoveSel(srvs, m.sel, -1)
+		m.adjustScroll()
 	case msg.Type == tea.KeyDown || k == "j":
 		m.sel = MoveSel(srvs, m.sel, 1)
+		m.adjustScroll()
 	case msg.Type == tea.KeyPgUp:
 		m.sel = MoveSel(srvs, m.sel, -10)
+		m.adjustScroll()
 	case msg.Type == tea.KeyPgDown:
 		m.sel = MoveSel(srvs, m.sel, 10)
+		m.adjustScroll()
 	case k == "g":
 		m.sel = FirstSelectable(srvs)
+		m.adjustScroll()
 	case k == "G":
 		if len(srvs) > 0 {
 			m.sel = MoveSel(srvs, 0, len(srvs))
+			m.adjustScroll()
 		}
 	case msg.Type == tea.KeyLeft || k == "h":
 		m.switchSub(-1)
@@ -376,7 +405,10 @@ func Run() int {
 		if fm.restartRequested {
 			ReleaseTUILock(lockFH)
 			exe := paths.SelfBinaryPath()
-			_ = syscall.Exec(exe, os.Args, os.Environ())
+			if execErr := syscall.Exec(exe, os.Args, os.Environ()); execErr != nil {
+				fmt.Fprintf(os.Stderr, "Ошибка перезапуска %s: %v\n", exe, execErr)
+				return 1
+			}
 		}
 	}
 	if err != nil {

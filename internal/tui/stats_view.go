@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/al2m/v2-cli/internal/db"
 	"github.com/al2m/v2-cli/internal/subs"
@@ -300,9 +301,16 @@ func RenderStatsView(w, h int, subList []subs.Subscription, appRows []db.AppTraf
 	return strings.Join(out, "\n")
 }
 
-// PadANSI pads an ANSI-styled string to width if shorter.
+// PadANSI truncates if wider than width and pads an ANSI-styled string to width if shorter.
 func PadANSI(s string, width int) string {
+	if width <= 0 {
+		return ""
+	}
 	vw := lipgloss.Width(s)
+	if vw > width {
+		s = ansi.Truncate(s, width, "…")
+		vw = lipgloss.Width(s)
+	}
 	if vw < width {
 		return s + strings.Repeat(" ", width-vw)
 	}

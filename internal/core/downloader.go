@@ -90,7 +90,7 @@ func proxyAvailable() bool {
 }
 
 func makeHTTPClient(timeout time.Duration, viaProxy bool) *http.Client {
-	tr := &http.Transport{Proxy: nil}
+	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if viaProxy {
 		pu, _ := url.Parse(fmt.Sprintf("http://%s:%d", paths.LocalProxyHost, paths.LocalProxyPort))
 		tr.Proxy = http.ProxyURL(pu)

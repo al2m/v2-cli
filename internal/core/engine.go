@@ -202,20 +202,27 @@ func ValidateSudoPasswordDetail(password string) (bool, string) {
 	if err != nil {
 		return false, sudoBadMsg
 	}
-	stderr, err := cmd.StderrPipe()
+	stderrR, stderrW, err := os.Pipe()
 	if err != nil {
 		_ = stdin.Close()
 		return false, sudoBadMsg
 	}
+	cmd.Stderr = stderrW
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
-		_ = stderr.Close()
+		_ = stderrW.Close()
+		_ = stderrR.Close()
 		return false, sudoBadMsg
 	}
-	defer func() {
-		_ = stdin.Close()
-		_ = stderr.Close()
-	}()
+	_ = stderrW.Close()
+	stdinClosed := false
+	closeStdin := func() {
+		if !stdinClosed {
+			stdinClosed = true
+			_ = stdin.Close()
+		}
+	}
+	defer closeStdin()
 
 	// Write password once and keep stdin OPEN so sudo does not see EOF and retry PAM.
 	_, _ = io.WriteString(stdin, password+"\n")
@@ -226,9 +233,10 @@ func ValidateSudoPasswordDetail(password string) (bool, string) {
 	}
 	ch := make(chan readResult, 16)
 	go func() {
+		defer stderrR.Close()
 		buf := make([]byte, 4096)
 		for {
-			n, err := stderr.Read(buf)
+			n, err := stderrR.Read(buf)
 			if n > 0 {
 				cp := make([]byte, n)
 				copy(cp, buf[:n])
@@ -251,6 +259,19 @@ func ValidateSudoPasswordDetail(password string) (bool, string) {
 		done <- cmd.Wait()
 	}()
 
+	killAndWait := func() error {
+		if err := cmd.Process.Kill(); err != nil {
+			closeStdin()
+		}
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(2 * time.Second):
+			closeStdin()
+			return errors.New("sudo wait timeout")
+		}
+	}
+
 	eof := false
 	var waitErr error
 	exited := false
@@ -262,8 +283,7 @@ loop:
 				stderrBuf.Write(res.data)
 				if bytes.Count(stderrBuf.Bytes(), sudoMarker) >= 2 {
 					killed = true
-					_ = cmd.Process.Kill()
-					waitErr = <-done
+					waitErr = killAndWait()
 					exited = true
 					break loop
 				}
@@ -291,8 +311,7 @@ loop:
 			drain.Stop()
 		case <-timer.C:
 			killed = true
-			_ = cmd.Process.Kill()
-			waitErr = <-done
+			waitErr = killAndWait()
 			exited = true
 			break loop
 		}

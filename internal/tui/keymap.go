@@ -162,6 +162,40 @@ var (
 	keysymTried bool
 )
 
+var builtinKeysyms = map[string]rune{
+	// Common ASCII punctuation keysyms used in XKB symbols files
+	"grave": '`', "asciitilde": '~', "minus": '-', "underscore": '_',
+	"equal": '=', "plus": '+', "bracketleft": '[', "braceleft": '{',
+	"bracketright": ']', "braceright": '}', "backslash": '\\', "bar": '|',
+	"semicolon": ';', "colon": ':', "apostrophe": '\'', "quotedbl": '"',
+	"comma": ',', "less": '<', "period": '.', "greater": '>',
+	"slash": '/', "question": '?', "exclam": '!', "at": '@',
+	"numbersign": '#', "dollar": '$', "percent": '%', "asciicircum": '^',
+	"ampersand": '&', "asterisk": '*', "parenleft": '(', "parenright": ')',
+	// Cyrillic keysyms (Russian / Ukrainian / Belarusian layouts)
+	"Cyrillic_a": 'а', "Cyrillic_be": 'б', "Cyrillic_ve": 'в', "Cyrillic_ghe": 'г',
+	"Cyrillic_de": 'д', "Cyrillic_ie": 'е', "Cyrillic_io": 'ё', "Cyrillic_zhe": 'ж',
+	"Cyrillic_ze": 'з', "Cyrillic_i": 'и', "Cyrillic_shorti": 'й', "Cyrillic_ka": 'к',
+	"Cyrillic_el": 'л', "Cyrillic_em": 'м', "Cyrillic_en": 'н', "Cyrillic_o": 'о',
+	"Cyrillic_pe": 'п', "Cyrillic_er": 'р', "Cyrillic_es": 'с', "Cyrillic_te": 'т',
+	"Cyrillic_u": 'у', "Cyrillic_ef": 'ф', "Cyrillic_ha": 'х', "Cyrillic_tse": 'ц',
+	"Cyrillic_che": 'ч', "Cyrillic_sha": 'ш', "Cyrillic_shcha": 'щ', "Cyrillic_hardsign": 'ъ',
+	"Cyrillic_yeru": 'ы', "Cyrillic_softsign": 'ь', "Cyrillic_e": 'э', "Cyrillic_yu": 'ю',
+	"Cyrillic_ya": 'я',
+	"Cyrillic_A": 'А', "Cyrillic_BE": 'Б', "Cyrillic_VE": 'В', "Cyrillic_GHE": 'Г',
+	"Cyrillic_DE": 'Д', "Cyrillic_IE": 'Е', "Cyrillic_IO": 'Ё', "Cyrillic_ZHE": 'Ж',
+	"Cyrillic_ZE": 'З', "Cyrillic_I": 'И', "Cyrillic_SHORTI": 'Й', "Cyrillic_KA": 'К',
+	"Cyrillic_EL": 'Л', "Cyrillic_EM": 'М', "Cyrillic_EN": 'Н', "Cyrillic_O": 'О',
+	"Cyrillic_PE": 'П', "Cyrillic_ER": 'Р', "Cyrillic_ES": 'С', "Cyrillic_TE": 'Т',
+	"Cyrillic_U": 'У', "Cyrillic_EF": 'Ф', "Cyrillic_HA": 'Х', "Cyrillic_TSE": 'Ц',
+	"Cyrillic_CHE": 'Ч', "Cyrillic_SHA": 'Ш', "Cyrillic_SHCHA": 'Щ', "Cyrillic_HARDSIGN": 'Ъ',
+	"Cyrillic_YERU": 'Ы', "Cyrillic_SOFTSIGN": 'Ь', "Cyrillic_E": 'Э', "Cyrillic_YU": 'Ю',
+	"Cyrillic_YA": 'Я',
+	"Ukrainian_i": 'і', "Ukrainian_I": 'І', "Ukrainian_yi": 'ї', "Ukrainian_YI": 'Ї',
+	"Ukrainian_ie": 'є', "Ukrainian_IE": 'Є', "Ukrainian_ghe_with_upturn": 'ґ', "Ukrainian_GHE_WITH_UPTURN": 'Ґ',
+	"Byelorussian_shortu": 'ў', "Byelorussian_SHORTU": 'Ў',
+}
+
 func loadKeysymTable() map[string]rune {
 	keysymMu.Lock()
 	defer keysymMu.Unlock()
@@ -169,25 +203,27 @@ func loadKeysymTable() map[string]rune {
 		return keysymCache
 	}
 	keysymTried = true
-	data, err := os.ReadFile(keysymDefPath)
-	if err != nil {
-		return nil
+	table := make(map[string]rune, len(builtinKeysyms)+2048)
+	for k, v := range builtinKeysyms {
+		table[k] = v
 	}
-	table := make(map[string]rune, 2048)
-	for _, m := range keysymDefRe.FindAllStringSubmatch(string(data), -1) {
-		name := m[1]
-		if m[3] != "" {
-			if cp, err := strconv.ParseUint(m[3], 16, 32); err == nil {
-				table[name] = rune(cp)
-				continue
+	data, err := os.ReadFile(keysymDefPath)
+	if err == nil {
+		for _, m := range keysymDefRe.FindAllStringSubmatch(string(data), -1) {
+			name := m[1]
+			if m[3] != "" {
+				if cp, err := strconv.ParseUint(m[3], 16, 32); err == nil {
+					table[name] = rune(cp)
+					continue
+				}
 			}
-		}
-		if strings.HasPrefix(strings.ToLower(m[2]), "0x") {
-			if val, err := strconv.ParseUint(m[2][2:], 16, 32); err == nil {
-				if (val >= 0x20 && val <= 0x7e) || (val >= 0xa0 && val <= 0xff) {
-					table[name] = rune(val)
-				} else if val >= 0x01000000 && val <= 0x0110ffff {
-					table[name] = rune(val - 0x01000000)
+			if strings.HasPrefix(strings.ToLower(m[2]), "0x") {
+				if val, err := strconv.ParseUint(m[2][2:], 16, 32); err == nil {
+					if (val >= 0x20 && val <= 0x7e) || (val >= 0xa0 && val <= 0xff) {
+						table[name] = rune(val)
+					} else if val >= 0x01000000 && val <= 0x0110ffff {
+						table[name] = rune(val - 0x01000000)
+					}
 				}
 			}
 		}

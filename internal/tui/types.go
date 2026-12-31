@@ -67,6 +67,11 @@ type appUpdateAvailMsg struct {
 	info core.AppUpdateInfo
 }
 
+type sudoResultMsg struct {
+	ok     bool
+	errMsg string
+}
+
 // Model is the root Bubble Tea model for v2c.
 type Model struct {
 	width  int
@@ -117,6 +122,7 @@ type Model struct {
 	modal         string
 	sudoBuf       string
 	sudoErr       string
+	sudoChecking  bool
 	sudoOnOK      func(*Model) tea.Cmd
 	sudoCancelMsg string
 	addBuf        string
@@ -191,10 +197,26 @@ func (m *Model) saveLastServer() {
 	}
 }
 
+func (m *Model) adjustScroll() {
+	listH := m.height - 7 // bodyH = height-3, listH = bodyH-4
+	if listH < 1 {
+		listH = 1
+	}
+	if m.sel < m.scroll {
+		m.scroll = m.sel
+	} else if m.sel >= m.scroll+listH {
+		m.scroll = m.sel - listH + 1
+	}
+	if m.scroll < 0 {
+		m.scroll = 0
+	}
+}
+
 func (m *Model) restoreSel(preferredRem string) {
 	srvs := m.servers()
 	if len(srvs) == 0 {
 		m.sel = 0
+		m.scroll = 0
 		return
 	}
 	m.sel = FirstSelectable(srvs)
@@ -213,6 +235,7 @@ func (m *Model) restoreSel(preferredRem string) {
 			}
 		}
 	}
+	m.adjustScroll()
 }
 
 func (m *Model) loadData() {

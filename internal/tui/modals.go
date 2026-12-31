@@ -49,6 +49,7 @@ func (m *Model) handleSudoKey(msg tea.KeyMsg) tea.Cmd {
 	case tea.KeyEsc, tea.KeyCtrlC:
 		m.sudoBuf = ""
 		m.sudoErr = ""
+		m.sudoChecking = false
 		m.modal = ""
 		m.sudoOnOK = nil
 		if m.sudoCancelMsg != "" {
@@ -56,36 +57,37 @@ func (m *Model) handleSudoKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	case tea.KeyEnter:
+		if m.sudoChecking {
+			return nil
+		}
 		pw := m.sudoBuf
 		m.sudoBuf = ""
 		if pw == "" {
 			m.sudoErr = "Введите пароль"
 			return nil
 		}
-		ok, errMsg := validateSudoPasswordFn(pw)
-		if ok {
-			cb := m.sudoOnOK
-			m.sudoOnOK = nil
-			m.sudoErr = ""
-			m.modal = ""
-			if cb != nil {
-				return cb(m)
-			}
+		m.sudoChecking = true
+		m.sudoErr = ""
+		return func() tea.Msg {
+			ok, errMsg := validateSudoPasswordFn(pw)
+			return sudoResultMsg{ok: ok, errMsg: errMsg}
+		}
+	case tea.KeyBackspace:
+		if m.sudoChecking {
 			return nil
 		}
-		if errMsg == "" {
-			errMsg = "Неверный пароль, попробуйте ещё раз"
-		}
-		m.sudoErr = errMsg
-		return nil
-	case tea.KeyBackspace:
 		runes := []rune(m.sudoBuf)
 		if len(runes) > 0 {
 			m.sudoBuf = string(runes[:len(runes)-1])
 		}
 	case tea.KeySpace:
-		m.sudoBuf += " "
+		if !m.sudoChecking {
+			m.sudoBuf += " "
+		}
 	case tea.KeyRunes:
+		if m.sudoChecking {
+			return nil
+		}
 		for _, r := range msg.Runes {
 			if unicode.IsPrint(r) {
 				m.sudoBuf += string(r)
@@ -257,7 +259,10 @@ func (m *Model) renderModal(base string) string {
 			" " + st.Bold.Render(masked+"▏"),
 		}
 		bh := 5
-		if m.sudoErr != "" {
+		if m.sudoChecking {
+			lines = append(lines, " "+st.Warn.Render(ClipText("Проверка пароля…", inner)))
+			bh = 6
+		} else if m.sudoErr != "" {
 			lines = append(lines, " "+st.Err.Render(ClipText(m.sudoErr, inner)))
 			bh = 6
 		}

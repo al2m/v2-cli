@@ -465,9 +465,13 @@ func (m *Model) actionFullQuit() tea.Cmd {
 	st := getStatusFn()
 	if st.XrayPID > 0 || st.SingboxPID > 0 {
 		doQuit := func(m *Model) tea.Cmd {
-			disconnectFn()
-			m.quitting = true
-			return tea.Quit
+			return m.runWorker("Отключение", func() (func(*Model) tea.Cmd, error) {
+				disconnectFn()
+				return func(m *Model) tea.Cmd {
+					m.quitting = true
+					return tea.Quit
+				}, nil
+			})
 		}
 		if st.SingboxPID > 0 {
 			_, cmd := m.ensureSudo(doQuit)

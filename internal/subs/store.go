@@ -94,8 +94,10 @@ func buildHeaders(ua, subHWID, dbPath string) http.Header {
 
 func doFetch(rawURL string, hdrs http.Header, timeout time.Duration, proxyURL string) (string, map[string]string, error) {
 	tr := &http.Transport{
-		Proxy: nil,
+		Proxy:             nil,
+		DisableKeepAlives: true,
 	}
+	defer tr.CloseIdleConnections()
 	if proxyURL != "" {
 		pu, err := url.Parse(proxyURL)
 		if err != nil {
