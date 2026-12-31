@@ -68,6 +68,7 @@ type appUpdateAvailMsg struct {
 }
 
 type sudoResultMsg struct {
+	gen    uint64
 	ok     bool
 	errMsg string
 }
@@ -123,6 +124,7 @@ type Model struct {
 	sudoBuf       string
 	sudoErr       string
 	sudoChecking  bool
+	sudoGen       uint64
 	sudoOnOK      func(*Model) tea.Cmd
 	sudoCancelMsg string
 	addBuf        string

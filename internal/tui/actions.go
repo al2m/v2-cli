@@ -44,6 +44,8 @@ func (m *Model) ensureSudo(onOK func(*Model) tea.Cmd) (bool, tea.Cmd) {
 	m.modal = "sudo"
 	m.sudoBuf = ""
 	m.sudoErr = ""
+	m.sudoChecking = false
+	m.sudoGen++
 	m.sudoOnOK = onOK
 	m.sudoCancelMsg = "Отменено: нужны права sudo"
 	return false, nil

@@ -120,7 +120,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sudoResultMsg:
-		if m.modal != "sudo" || !m.sudoChecking {
+		if m.modal != "sudo" || !m.sudoChecking || msg.gen != m.sudoGen {
 			return m, nil
 		}
 		m.sudoChecking = false
@@ -152,12 +152,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, cmd)
 			}
 		}
-		if !m.busy && m.bypassDirty {
+		if !m.quitting && !m.busy && m.bypassDirty {
 			m.bypassDirty = false
 			if cmd := m.actionApplyBypass(); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
-		} else if !m.busy && m.settingsDirty {
+		} else if !m.quitting && !m.busy && m.settingsDirty {
 			m.settingsDirty = false
 			if cmd := m.actionApplySettings(); cmd != nil {
 				cmds = append(cmds, cmd)

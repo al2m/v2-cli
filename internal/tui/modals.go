@@ -50,6 +50,7 @@ func (m *Model) handleSudoKey(msg tea.KeyMsg) tea.Cmd {
 		m.sudoBuf = ""
 		m.sudoErr = ""
 		m.sudoChecking = false
+		m.sudoGen++
 		m.modal = ""
 		m.sudoOnOK = nil
 		if m.sudoCancelMsg != "" {
@@ -68,9 +69,11 @@ func (m *Model) handleSudoKey(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.sudoChecking = true
 		m.sudoErr = ""
+		m.sudoGen++
+		gen := m.sudoGen
 		return func() tea.Msg {
 			ok, errMsg := validateSudoPasswordFn(pw)
-			return sudoResultMsg{ok: ok, errMsg: errMsg}
+			return sudoResultMsg{gen: gen, ok: ok, errMsg: errMsg}
 		}
 	case tea.KeyBackspace:
 		if m.sudoChecking {
@@ -189,6 +192,8 @@ func (m *Model) handleDebugKey(msg tea.KeyMsg) tea.Cmd {
 			m.modal = "sudo"
 			m.sudoBuf = ""
 			m.sudoErr = ""
+			m.sudoChecking = false
+			m.sudoGen++
 			m.sudoCancelMsg = "[debug] sudo modal -> false"
 			m.sudoOnOK = func(m *Model) tea.Cmd {
 				m.log("[debug] sudo modal -> true")

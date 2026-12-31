@@ -234,4 +234,27 @@ func TestAcquireReleaseTUILock(t *testing.T) {
 	ReleaseTUILock(fh3)
 }
 
+func TestStaleSudoResultIgnored(t *testing.T) {
+	setupTestEnv(t)
+	m := NewModel()
+	called := false
+	m.modal = "sudo"
+	m.sudoChecking = true
+	m.sudoGen = 5
+	m.sudoOnOK = func(m *Model) tea.Cmd {
+		called = true
+		return nil
+	}
+	next, _ := m.Update(sudoResultMsg{gen: 4, ok: true})
+	nm := next.(Model)
+	if called || !nm.sudoChecking || nm.modal != "sudo" {
+		t.Fatalf("stale sudoResultMsg was not ignored (called=%v checking=%v modal=%q)", called, nm.sudoChecking, nm.modal)
+	}
+	next, _ = nm.Update(sudoResultMsg{gen: 5, ok: true})
+	nm = next.(Model)
+	if !called || nm.sudoChecking || nm.modal != "" {
+		t.Fatalf("matching sudoResultMsg was not applied (called=%v checking=%v modal=%q)", called, nm.sudoChecking, nm.modal)
+	}
+}
+
 var _ = core.Settings{}
