@@ -295,7 +295,7 @@ func TestStatsTrackersAndNormalize(t *testing.T) {
 func TestEngineConnectAndPgrepProc(t *testing.T) {
 	// Test pgrepProc finds a real child process.
 	marker := "v2c_go_pgrep_marker_" + t.Name()
-	child := exec.Command("sh", "-c", "sleep 30", "sh", marker)
+	child := exec.Command("sh", "-c", "sleep 30; : "+marker)
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -303,12 +303,18 @@ func TestEngineConnectAndPgrepProc(t *testing.T) {
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	}()
-	pids := pgrepProc(marker)
+	var pids []int
 	found := false
-	for _, p := range pids {
-		if p == child.Process.Pid {
-			found = true
-			break
+	for attempt := 0; attempt < 25 && !found; attempt++ {
+		pids = pgrepProc(marker)
+		for _, p := range pids {
+			if p == child.Process.Pid {
+				found = true
+				break
+			}
+		}
+		if !found {
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	if !found {
