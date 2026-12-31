@@ -1,31 +1,9 @@
-"""Terminal drawing, formatting, clipboard, and selection helpers for v2c TUI."""
+"""Terminal drawing, formatting, and selection helpers for v2c TUI."""
 import curses
 import datetime
-import shutil
-import subprocess
 import unicodedata
 
 SPINNER = ("|", "/", "-", "\\")
-
-
-def read_clipboard() -> str:
-    cmds = (
-        ["wl-paste", "-n"],
-        ["xclip", "-o", "-selection", "clipboard"],
-        ["xsel", "-ob"],
-    )
-    for cmd in cmds:
-        if not shutil.which(cmd[0]):
-            continue
-        try:
-            res = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=1.5, check=False
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                return res.stdout.strip()
-        except Exception:
-            continue
-    return ""
 
 
 def _char_width(ch: str) -> int:

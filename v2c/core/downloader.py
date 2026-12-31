@@ -22,8 +22,20 @@ from ..paths import (
     is_frozen_build,
 )
 
-XRAY_RELEASE_API = "https://api.github.com/repos/XTLS/Xray-core/releases/latest"
-SINGBOX_RELEASE_API = "https://api.github.com/repos/SagerNet/sing-box/releases/latest"
+XRAY_REPO = "XTLS/Xray-core"
+SINGBOX_REPO = "SagerNet/sing-box"
+_CORE_REPOS = {
+    "xray": XRAY_REPO,
+    "sing-box": SINGBOX_REPO,
+}
+XRAY_RELEASE_API = f"https://api.github.com/repos/{XRAY_REPO}/releases/latest"
+SINGBOX_RELEASE_API = f"https://api.github.com/repos/{SINGBOX_REPO}/releases/latest"
+MIN_SINGBOX_VERSION = (1, 12, 0)
+MIN_XRAY_VERSION = (26, 0, 0)
+_MIN_CORE_VERSIONS = {
+    "sing-box": MIN_SINGBOX_VERSION,
+    "xray": MIN_XRAY_VERSION,
+}
 
 
 def _proxy_available() -> bool:
@@ -135,24 +147,101 @@ def _extract_singbox(data: bytes, dest: Path) -> Path:
         return _atomic_write_exec(dest, f.read())
 
 
-def ensure_xray(bin_dir: Path | None = None) -> Path:
-    existing = find_xray_bin()
+def _fmt_min_version(ver: tuple[int, ...]) -> str:
+    if len(ver) >= 3 and ver[2] == 0:
+        return f"{ver[0]}.{ver[1]}"
+    return ".".join(str(x) for x in ver)
+
+
+def _resolve_latest_tag(repo: str, timeout: int = 15) -> str:
+    """Resolve latest release tag via GitHub HTML redirect without consuming API quota."""
+    url = f"https://github.com/{repo}/releases/latest"
+    headers = {"User-Agent": "v2c/0.1"}
+
+    def fetch_url(via_proxy: bool) -> str:
+        req = urllib.request.Request(url, headers=headers, method="HEAD")
+        if via_proxy:
+            proxy = f"http://{LOCAL_PROXY_HOST}:{LOCAL_PROXY_PORT}"
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+            with opener.open(req, timeout=timeout) as resp:
+                return str(resp.geturl() or "")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return str(resp.geturl() or "")
+
+    try:
+        final_url = fetch_url(False)
+    except Exception:
+        if _proxy_available():
+            final_url = fetch_url(True)
+        else:
+            raise
+    m = re.search(r"/releases/tag/([^/?#]+)", final_url)
+    if not m:
+        raise RuntimeError(f"Не удалось определить тег релиза из URL: {final_url}")
+    tag = m.group(1).strip()
+    return tag if tag.startswith("v") else f"v{tag}"
+
+
+def _direct_release_url(core: str, tag: str, machine: str | None = None) -> str:
+    arch = _norm_arch(machine)
+    ver = tag.lstrip("vV")
+    if core == "xray":
+        fname = "Xray-linux-64.zip" if arch == "amd64" else "Xray-linux-arm64-v8a.zip"
+        return f"https://github.com/{XRAY_REPO}/releases/download/{tag}/{fname}"
+    if core == "sing-box":
+        fname = f"sing-box-{ver}-linux-{arch}.tar.gz"
+        return f"https://github.com/{SINGBOX_REPO}/releases/download/{tag}/{fname}"
+    raise ValueError(f"Unknown core: {core}")
+
+
+def _ensure_core(core: str, bin_dir: Path | None = None) -> Path:
+    if core not in _MIN_CORE_VERSIONS:
+        raise ValueError(f"Unknown core: {core}")
+    existing = find_xray_bin() if core == "xray" else find_singbox_bin()
+    old_ver: str | None = None
     if existing:
-        return existing
-    meta = json.loads(_http_get(XRAY_RELEASE_API, timeout=15).decode("utf-8"))
-    asset = pick_xray_asset(meta.get("assets") or [])
-    raw = _http_get(asset["browser_download_url"], timeout=120)
-    return _extract_xray(raw, _resolve_dest_dir(bin_dir) / "xray")
+        if is_core_compatible(core, existing):
+            return existing
+        old_ver = get_binary_version(existing)
+
+    def _download_via_redirect() -> Path:
+        tag = _resolve_latest_tag(_CORE_REPOS[core], timeout=15)
+        dl_url = _direct_release_url(core, tag)
+        raw = _http_get(dl_url, timeout=120)
+        dest = _resolve_dest_dir(bin_dir) / core
+        return _extract_xray(raw, dest) if core == "xray" else _extract_singbox(raw, dest)
+
+    def _download_via_api() -> Path:
+        api_url = XRAY_RELEASE_API if core == "xray" else SINGBOX_RELEASE_API
+        meta = json.loads(_http_get(api_url, timeout=15).decode("utf-8"))
+        assets = meta.get("assets") or []
+        asset = pick_xray_asset(assets) if core == "xray" else pick_singbox_asset(assets)
+        raw = _http_get(asset["browser_download_url"], timeout=120)
+        dest = _resolve_dest_dir(bin_dir) / core
+        return _extract_xray(raw, dest) if core == "xray" else _extract_singbox(raw, dest)
+
+    try:
+        try:
+            return _download_via_redirect()
+        except Exception:
+            return _download_via_api()
+    except Exception as exc:
+        if existing:
+            min_str = _fmt_min_version(_MIN_CORE_VERSIONS[core])
+            found_str = old_ver or "неизвестная версия"
+            raise RuntimeError(
+                f"Найден несовместимый {core} ({found_str}), требуется {core} >= {min_str}, "
+                f"но не удалось скачать обновление: {exc}"
+            ) from exc
+        raise
+
+
+def ensure_xray(bin_dir: Path | None = None) -> Path:
+    return _ensure_core("xray", bin_dir=bin_dir)
 
 
 def ensure_singbox(bin_dir: Path | None = None) -> Path:
-    existing = find_singbox_bin()
-    if existing:
-        return existing
-    meta = json.loads(_http_get(SINGBOX_RELEASE_API, timeout=15).decode("utf-8"))
-    asset = pick_singbox_asset(meta.get("assets") or [])
-    raw = _http_get(asset["browser_download_url"], timeout=120)
-    return _extract_singbox(raw, _resolve_dest_dir(bin_dir) / "sing-box")
+    return _ensure_core("sing-box", bin_dir=bin_dir)
 
 
 def _parse_semver(ver: str) -> tuple[int, ...]:
@@ -162,11 +251,10 @@ def _parse_semver(ver: str) -> tuple[int, ...]:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
 
 
-def get_installed_version(core: str) -> str:
-    """Return installed version string ('v26.9.9' / 'v1.14.0') or 'не установлен'."""
-    bin_path = find_xray_bin() if core == "xray" else find_singbox_bin()
+def get_binary_version(bin_path: Path) -> str | None:
+    """Run '<bin> version' and return normalized version string ('v26.9.9' / 'v1.14.0') or None."""
     if not bin_path:
-        return "не установлен"
+        return None
     try:
         res = subprocess.run(
             [str(bin_path), "version"],
@@ -176,21 +264,46 @@ def get_installed_version(core: str) -> str:
             timeout=3,
             check=False,
         )
+        if res.returncode != 0:
+            return None
         out = (res.stdout or "") + "\n" + (res.stderr or "")
         m = re.search(r"(?:Xray|sing-box\s+version)\s+v?(\d+\.\d+(?:\.\d+)?)", out, re.I)
         if not m:
             m = re.search(r"\bv?(\d+\.\d+(?:\.\d+)?)\b", out)
-        return f"v{m.group(1)}" if m else "не установлен"
+        return f"v{m.group(1)}" if m else None
     except Exception:
+        return None
+
+
+def is_core_compatible(core: str, bin_path: Path) -> bool:
+    """Return True if bin_path reports a version meeting the minimum for core."""
+    if core not in _MIN_CORE_VERSIONS:
+        raise ValueError(f"Unknown core: {core}")
+    ver = get_binary_version(bin_path)
+    if not ver:
+        return False
+    return _parse_semver(ver) >= _MIN_CORE_VERSIONS[core]
+
+
+def get_installed_version(core: str) -> str:
+    """Return installed version string ('v26.9.9' / 'v1.14.0') or 'не установлен'."""
+    bin_path = find_xray_bin() if core == "xray" else find_singbox_bin()
+    if not bin_path:
         return "не установлен"
+    return get_binary_version(bin_path) or "не установлен"
 
 
 def check_core_update(core: str) -> dict:
     """Query GitHub Releases for latest version and compare against installed."""
-    api_url = XRAY_RELEASE_API if core == "xray" else SINGBOX_RELEASE_API
-    meta = json.loads(_http_get(api_url, timeout=10).decode("utf-8"))
-    tag = str(meta.get("tag_name") or "").strip()
-    latest = tag if (not tag or tag.startswith("v")) else f"v{tag}"
+    if core not in _CORE_REPOS:
+        raise ValueError(f"Unknown core: {core}")
+    try:
+        latest = _resolve_latest_tag(_CORE_REPOS[core], timeout=10)
+    except Exception:
+        api_url = XRAY_RELEASE_API if core == "xray" else SINGBOX_RELEASE_API
+        meta = json.loads(_http_get(api_url, timeout=10).decode("utf-8"))
+        tag = str(meta.get("tag_name") or "").strip()
+        latest = tag if (not tag or tag.startswith("v")) else f"v{tag}"
     installed = get_installed_version(core)
     has_update = (
         bool(latest)

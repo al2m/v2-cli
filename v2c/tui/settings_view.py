@@ -13,7 +13,7 @@ from ..core.settings import (
     get_settings,
     set_setting,
 )
-from .widgets import clip_text, disp_width, draw_box, read_clipboard, safe_add
+from .widgets import clip_text, disp_width, draw_box, safe_add
 
 VPN_DNS_PRESETS = ("1.1.1.1", "8.8.8.8")
 DIRECT_DNS_PRESETS = ("1.1.1.1", "77.88.8.8")
@@ -129,14 +129,6 @@ class SettingsState:
             return None
         if ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
             self.edit_buf = self.edit_buf[:-1]
-            return None
-        if ch == "\x16":
-            pasted = read_clipboard()
-            if pasted:
-                line = pasted.splitlines()[0].strip()
-                if self.sel == 6:
-                    line = "".join(c for c in line if c.isdigit())
-                self.edit_buf += line
             return None
         if isinstance(ch, str) and ch.isprintable():
             if self.sel == 6 and not ch.isdigit():
@@ -313,6 +305,6 @@ def render_settings_view(scr, h: int, w: int, st: SettingsState, colors: dict):
 
     safe_add(scr, h - 1, 0, " " * (w - 1), 0)
     if st.editing:
-        safe_add(scr, h - 1, 0, " [Enter] Сохранить  [Ctrl+V] Вставить  [Esc] Отмена", c_hint, w - 1)
+        safe_add(scr, h - 1, 0, " [Enter] Сохранить  [Esc] Отмена", c_hint, w - 1)
     else:
         safe_add(scr, h - 1, 0, " [↑/↓] Выбор  [←/→/Space/Enter] Изменить  [g] Новый HWID  [s/Esc/q] Назад", c_hint, w - 1)

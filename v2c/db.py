@@ -1,4 +1,5 @@
 """Unified SQLite3 storage for v2c (kv, subscriptions, servers)."""
+import os
 import sqlite3
 import time
 import uuid
@@ -181,6 +182,10 @@ def init_db(db_path: Path | str | None = None, migrate: bool = False):
                     "INSERT OR REPLACE INTO kv (key, value) VALUES ('active_bypass_profile_id', ?)",
                     (str(vpn_id),),
                 )
+    try:
+        os.chmod(resolved, 0o600)
+    except OSError:
+        pass
     _INIT_DONE.add(resolved)
 
 

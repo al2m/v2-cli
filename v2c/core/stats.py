@@ -7,11 +7,11 @@ from pathlib import Path
 
 from .. import db
 from ..paths import (
-    LOCAL_CLASH_PORT,
     LOCAL_METRICS_PORT,
     LOCAL_PROXY_HOST,
     find_singbox_bin,
     find_xray_bin,
+    get_active_clash_port,
 )
 
 _USER_SUFFIX_RE = re.compile(r"\s*\([^)]*\)$")
@@ -202,11 +202,12 @@ def normalize_app_name(process_path: str, process_name: str = "") -> str:
 
 def fetch_singbox_connections(
     host: str = LOCAL_PROXY_HOST,
-    port: int = LOCAL_CLASH_PORT,
+    port: int | None = None,
     timeout: float = 0.25,
 ) -> list[dict] | None:
     """Fetch active sing-box connections from Clash API /connections."""
-    url = f"http://{host}:{port}/connections"
+    actual_port = get_active_clash_port() if port is None else int(port)
+    url = f"http://{host}:{actual_port}/connections"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(url, timeout=timeout) as resp:

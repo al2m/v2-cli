@@ -3,6 +3,7 @@ import concurrent.futures
 import curses
 import fcntl
 import os
+import shutil
 import signal
 import socket
 import sys
@@ -46,7 +47,6 @@ from .widgets import (
     fmt_date,
     is_selectable,
     move_sel,
-    read_clipboard,
     safe_add,
 )
 
@@ -552,6 +552,9 @@ class V2CTui:
     def _ensure_sudo(self) -> bool:
         if engine.has_sudo_access():
             return True
+        if shutil.which("sudo") is None:
+            self.log("Ошибка: sudo не найден (запустите от root или установите sudo)")
+            return False
         if self._modal_sudo_password():
             return True
         self.log("Отменено: нужны права sudo")
@@ -641,7 +644,7 @@ class V2CTui:
                 bh = 5
                 by, bx = max(1, (h - bh) // 2), max(1, (w - bw) // 2)
                 self._render()
-                draw_box(self.scr, by, bx, bh, bw, "Добавить подписку (Ctrl+V вставка)", self.c_hdr, self.c_hdr)
+                draw_box(self.scr, by, bx, bh, bw, "Добавить подписку (Ctrl+Shift+V)", self.c_hdr, self.c_hdr)
                 safe_add(self.scr, by + 1, bx + 2, "URL подписки (Enter — добавить, Esc — отмена):", self.c_dim, bw - 4)
                 safe_add(self.scr, by + 2, bx + 2, " " * (bw - 4), 0, bw - 4)
                 max_in = max(4, bw - 6)
@@ -669,11 +672,6 @@ class V2CTui:
                 if ch in ("\n", "\r", curses.KEY_ENTER):
                     self._action_add_url(buf)
                     return
-                if ch == "\x16":  # Ctrl+V
-                    pasted = read_clipboard()
-                    if pasted:
-                        buf = pasted.splitlines()[0].strip()
-                    continue
                 if ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
                     buf = buf[:-1]
                     continue
@@ -1189,13 +1187,6 @@ class V2CTui:
         elif ch in ("a", "A"):
             self._modal_add()
             self._force_clear = True
-        elif ch == "\x16":  # Ctrl+V direct clipboard add
-            raw_clip = read_clipboard()
-            clip = raw_clip.splitlines()[0].strip() if raw_clip else ""
-            if clip.startswith(("http://", "https://")):
-                self._action_add_url(clip)
-            else:
-                self.log("В буфере нет URL подписки")
         elif ch in ("x", "X"):
             self._action_delete()
 
@@ -1284,6 +1275,9 @@ def release_tui_lock(fh):
 
 
 def run_tui() -> int:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("Ошибка: интерактивный терминал (TTY) недоступен", file=sys.stderr)
+        return 1
     lock_fh = acquire_tui_lock()
     if lock_fh is None:
         print("v2c уже запущен в другом окне.", file=sys.stderr)
@@ -1291,7 +1285,7 @@ def run_tui() -> int:
 
     os.environ.setdefault("ESCDELAY", "25")
 
-    def _sigint(_signum, _frame):
+    def _stop_signal(_signum, _frame):
         raise KeyboardInterrupt
 
     fd = None
@@ -1303,7 +1297,8 @@ def run_tui() -> int:
         holder["ui"] = ui
         ui.run()
 
-    prev = signal.signal(signal.SIGINT, _sigint)
+    prev_int = signal.signal(signal.SIGINT, _stop_signal)
+    prev_term = signal.signal(signal.SIGTERM, _stop_signal)
     try:
         if sys.stdin.isatty():
             try:
@@ -1318,7 +1313,8 @@ def run_tui() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        signal.signal(signal.SIGINT, prev)
+        signal.signal(signal.SIGINT, prev_int)
+        signal.signal(signal.SIGTERM, prev_term)
         if fd is not None and saved_term is not None:
             try:
                 termios.tcsetattr(fd, termios.TCSADRAIN, saved_term)

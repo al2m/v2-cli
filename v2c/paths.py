@@ -1,6 +1,8 @@
 """XDG paths and binary discovery for v2c."""
+import json
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -60,14 +62,54 @@ LOCAL_PROXY_HOST = "127.0.0.1"
 LOCAL_PROXY_PORT = 10808
 LOCAL_METRICS_PORT = 10812
 LOCAL_CLASH_PORT = 9090
+LOCAL_CLASH_FALLBACK_PORT = 9091
+LOCAL_CLASH_PORTS = (LOCAL_CLASH_PORT, LOCAL_CLASH_FALLBACK_PORT)
 TUN_IFACE = "singbox_tun"
 TUN_ADDR = "172.18.0.1/30"
+
+
+def pick_clash_port(
+    host: str = LOCAL_PROXY_HOST,
+    ports: tuple[int, ...] = LOCAL_CLASH_PORTS,
+) -> int:
+    """Return the first free TCP port from ports on host, or fallback to ports[0]."""
+    for port in ports:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                sock.bind((host, int(port)))
+                return int(port)
+            except OSError:
+                continue
+    return int(ports[0]) if ports else LOCAL_CLASH_PORT
+
+
+def get_active_clash_port() -> int:
+    """Read Clash API port from SINGBOX_CFG, falling back to LOCAL_CLASH_PORT."""
+    try:
+        if not SINGBOX_CFG.is_file():
+            return LOCAL_CLASH_PORT
+        cfg = json.loads(SINGBOX_CFG.read_text(encoding="utf-8"))
+        ctrl = str(((cfg.get("experimental") or {}).get("clash_api") or {}).get("external_controller") or "").strip()
+        if not ctrl:
+            return LOCAL_CLASH_PORT
+        port = int(ctrl.rsplit(":", 1)[-1])
+        if 1 <= port <= 65535:
+            return port
+    except Exception:
+        pass
+    return LOCAL_CLASH_PORT
 
 
 def ensure_dirs():
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    for d in (CONFIG_DIR, STATE_DIR):
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass
 
 
 def _find_bin(name: str) -> Path | None:

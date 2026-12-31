@@ -115,17 +115,20 @@ class TestSettingsAndIPv6(unittest.TestCase):
     def test_check_core_update_semver(self):
         payload = json.dumps({"tag_name": "v26.10.0"}).encode("utf-8")
         with (
+            mock.patch("v2c.core.downloader._resolve_latest_tag", side_effect=OSError("fallback")),
             mock.patch("v2c.core.downloader._http_get", return_value=payload),
             mock.patch("v2c.core.downloader.get_installed_version", return_value="v26.9.9"),
         ):
             res = check_core_update("xray")
             self.assertEqual(res, {"installed": "v26.9.9", "latest": "v26.10.0", "has_update": True})
         with (
+            mock.patch("v2c.core.downloader._resolve_latest_tag", side_effect=OSError("fallback")),
             mock.patch("v2c.core.downloader._http_get", return_value=payload),
             mock.patch("v2c.core.downloader.get_installed_version", return_value="v26.10.0"),
         ):
             self.assertFalse(check_core_update("xray")["has_update"])
         with (
+            mock.patch("v2c.core.downloader._resolve_latest_tag", side_effect=OSError("fallback")),
             mock.patch("v2c.core.downloader._http_get", return_value=payload),
             mock.patch("v2c.core.downloader.get_installed_version", return_value="не установлен"),
         ):

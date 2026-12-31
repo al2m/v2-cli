@@ -1,6 +1,7 @@
 """Standalone Xray & sing-box config generators for v2c."""
 import ipaddress
 import json
+import os
 import socket
 from pathlib import Path
 from urllib.parse import urlparse
@@ -195,7 +196,7 @@ def build_xray_config(
     if server_host and not _is_ip(server_host) and server_ips:
         hosts[server_host] = list(server_ips)
     dns_servers: list = [
-        {"address": "119.29.29.29", "domains": ["full:cloudflare-dns.com"], "skipFallback": True},
+        {"address": "1.1.1.1", "domains": ["full:cloudflare-dns.com"], "skipFallback": True},
     ]
     routing_rules: list = []
     if server_host and not _is_ip(server_host):
@@ -238,6 +239,10 @@ def build_xray_config(
         },
     }
     target.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     return target
 
 
@@ -267,6 +272,7 @@ def build_singbox_config(
     server_host: str | None = None,
     server_ips: list[str] | None = None,
     sub_hosts: list[str] | None = None,
+    clash_port: int = LOCAL_CLASH_PORT,
 ) -> Path:
     """Generate a minimal standalone sing-box 1.14.0 TUN config forwarding to local xray."""
     cfg_s = {**DEFAULT_SETTINGS, **(settings or {})}
@@ -350,7 +356,7 @@ def build_singbox_config(
         "log": log_cfg,
         "dns": {
             "servers": [
-                {"server": "119.29.29.29", "type": "udp", "tag": "local-local"},
+                {"server": "1.1.1.1", "type": "udp", "tag": "local-local"},
                 _build_singbox_dns_server(str(cfg_s.get("vpn_dns") or "1.1.1.1"), "remote-dns-1", detour="proxy"),
                 _build_singbox_dns_server(str(cfg_s.get("direct_dns") or "1.1.1.1"), "direct-dns-1"),
                 {"predefined": COMMON_HOSTS, "type": "hosts", "tag": "hosts-dns"},
@@ -372,9 +378,13 @@ def build_singbox_config(
         },
         "experimental": {
             "clash_api": {
-                "external_controller": f"{LOCAL_PROXY_HOST}:{LOCAL_CLASH_PORT}",
+                "external_controller": f"{LOCAL_PROXY_HOST}:{int(clash_port)}",
             }
         },
     }
     target.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     return target

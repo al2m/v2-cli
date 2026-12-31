@@ -2,7 +2,7 @@
 import curses
 
 from .. import db
-from .widgets import clip_text, disp_width, draw_box, read_clipboard, safe_add
+from .widgets import clip_text, disp_width, draw_box, safe_add
 
 MODE_LABELS = {"": "не выбран", "tunnel": "Всё через туннель", "direct": "Всё напрямую"}
 PROF_PLACEHOLDER_NAME = "Основной"
@@ -133,12 +133,6 @@ class BypassState:
             return None
         if ch in (curses.KEY_BACKSPACE, "\b", "\x7f"):
             self.edit_buf = self.edit_buf[:-1]
-            return None
-        if ch == "\x16":  # Ctrl+V paste
-            pasted = read_clipboard()
-            if pasted:
-                lines = [ln.strip() for ln in pasted.splitlines() if ln.strip()]
-                self.edit_buf += ", ".join(lines) if len(lines) > 1 else (lines[0] if lines else "")
             return None
         if isinstance(ch, str) and ch.isprintable():
             self.edit_buf += ch
@@ -417,7 +411,7 @@ def render_bypass_view(scr, h: int, w: int, st: BypassState, colors: dict):
         kind = "профиль" if st.sub_mode == "profiles" else "исключение"
         safe_add(scr, h - 1, 0, f" Удалить {kind}? [x] Да  [Esc/любая] Нет", c_err, w - 1)
     elif st.editing:
-        safe_add(scr, h - 1, 0, " [Enter] Сохранить  [Ctrl+V] Вставить  [Esc] Отмена", c_hint, w - 1)
+        safe_add(scr, h - 1, 0, " [Enter] Сохранить  [Esc] Отмена", c_hint, w - 1)
     elif st.sub_mode == "profiles" and st.focus == "left":
         safe_add(scr, h - 1, 0, " [Enter] Настроить  [Space] Включить/Выключить  [a] Добавить  [x] Удалить  [q/Esc] Назад", c_hint, w - 1)
     elif st.sub_mode == "exceptions" and st.focus == "left":

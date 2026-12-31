@@ -1,6 +1,7 @@
 """Process lifecycle for TUN-only xray + sing-box."""
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -22,7 +23,7 @@ from ..paths import (
     XRAY_LOG,
     XRAY_PID,
     ensure_dirs,
-    find_xray_bin,
+    pick_clash_port,
 )
 from .config_gen import _ips_to_cidrs, build_singbox_config, build_xray_config, resolve_server_ips
 from .downloader import ensure_singbox, ensure_xray
@@ -66,10 +67,50 @@ def _read_pid(pid_file: Path, needle: str) -> int | None:
     return None
 
 
+def _cmd_prefix_root() -> list[str]:
+    return [] if os.geteuid() == 0 else ["sudo", "-n"]
+
+
+def _pgrep_proc(pattern: str) -> list[int]:
+    my_pid = os.getpid()
+    try:
+        rx = re.compile(pattern)
+    except re.error:
+        rx = None
+    pids: list[int] = []
+    proc_dir = Path("/proc")
+    try:
+        entries = list(proc_dir.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        name = entry.name
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid == my_pid:
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if not raw:
+            continue
+        cmdline = raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore").strip()
+        if not cmdline:
+            continue
+        matched = rx.search(cmdline) is not None if rx is not None else (pattern in cmdline)
+        if matched:
+            pids.append(pid)
+    return pids
+
+
 def _pgrep(pattern: str) -> list[int]:
     try:
         out = subprocess.check_output(["pgrep", "-f", pattern], text=True, stderr=subprocess.DEVNULL)
         return [int(x) for x in out.split() if x.isdigit() and int(x) != os.getpid()]
+    except FileNotFoundError:
+        return _pgrep_proc(pattern)
     except Exception:
         return []
 
@@ -96,10 +137,16 @@ _SUDO_PROMPT = "__V2C_SUDO__\n"
 _SUDO_MARKER = b"__V2C_SUDO__"
 _SUDO_LOCKED_MSG = "Аккаунт временно заблокирован (pam_faillock), подождите"
 _SUDO_BAD_MSG = "Неверный пароль, попробуйте ещё раз"
+_SUDO_MISSING_MSG = "Команда sudo не установлена (запустите от root или установите sudo)"
+_SUDO_NOT_ALLOWED_MSG = "Пользователь не в списке sudoers"
 
 
 def validate_sudo_password_detail(password: str) -> tuple[bool, str]:
     """Validate sudo password once via stdin without triggering multiple PAM retries."""
+    if os.geteuid() == 0:
+        return True, ""
+    if shutil.which("sudo") is None:
+        return False, _SUDO_MISSING_MSG
     proc: subprocess.Popen | None = None
     stderr_buf = bytearray()
     killed = False
@@ -167,6 +214,11 @@ def validate_sudo_password_detail(password: str) -> tuple[bool, str]:
             return True, ""
         if "locked" in stderr_text:
             return False, _SUDO_LOCKED_MSG
+        if any(
+            phrase in stderr_text
+            for phrase in ("not in the sudoers", "may not run sudo", "is not allowed")
+        ):
+            return False, _SUDO_NOT_ALLOWED_MSG
         return False, _SUDO_BAD_MSG
     except Exception:
         return False, _SUDO_BAD_MSG
@@ -193,10 +245,11 @@ def validate_sudo_password(password: str) -> bool:
 
 
 def _kill_pid(pid: int, use_sudo: bool = False):
+    can_sudo = bool(use_sudo and os.geteuid() != 0 and shutil.which("sudo"))
     try:
         os.kill(pid, signal.SIGTERM)
     except PermissionError:
-        if use_sudo:
+        if can_sudo:
             subprocess.run(
                 ["sudo", "-n", "kill", "-TERM", str(pid)],
                 stdin=subprocess.DEVNULL,
@@ -212,7 +265,7 @@ def _kill_pid(pid: int, use_sudo: bool = False):
     try:
         os.kill(pid, signal.SIGKILL)
     except PermissionError:
-        if use_sudo:
+        if can_sudo:
             subprocess.run(
                 ["sudo", "-n", "kill", "-KILL", str(pid)],
                 stdin=subprocess.DEVNULL,
@@ -368,6 +421,8 @@ def start_singbox(
     server_host: str | None = None,
     server_ips: list[str] | None = None,
 ) -> int:
+    if os.geteuid() != 0 and shutil.which("sudo") is None:
+        raise RuntimeError("Команда sudo не найдена; запустите от root или установите sudo")
     ensure_dirs()
     sb_bin = ensure_singbox()
     profile = bypass_profile if bypass_profile is not None else get_active_bypass_profile(db_path=db_path)
@@ -375,28 +430,32 @@ def start_singbox(
     cfg_host, cfg_ips = _get_xray_server_info()
     host = server_host if server_host is not None else cfg_host
     ips = server_ips if server_ips is not None else (cfg_ips or resolve_server_ips(host))
+    clash_port = pick_clash_port()
     build_singbox_config(
         out_path=SINGBOX_CFG,
-        xray_bin_path=str(find_xray_bin() or ensure_xray()),
+        xray_bin_path=str(ensure_xray()),
         bypass_profile=profile,
         settings=cfg_s,
         server_host=host,
         server_ips=ips,
         sub_hosts=_get_sub_hosts(db_path=db_path),
+        clash_port=clash_port,
     )
+    prefix = _cmd_prefix_root()
     setsid_bin = shutil.which("setsid")
     if setsid_bin:
-        cmd = ["sudo", "-n", setsid_bin, "-f", str(sb_bin), "run", "-c", str(SINGBOX_CFG), "--disable-color"]
+        cmd = [*prefix, setsid_bin, "-f", str(sb_bin), "run", "-c", str(SINGBOX_CFG), "--disable-color"]
     else:
-        cmd = ["sudo", "-n", str(sb_bin), "run", "-c", str(SINGBOX_CFG), "--disable-color"]
+        cmd = [*prefix, str(sb_bin), "run", "-c", str(SINGBOX_CFG), "--disable-color"]
     with open(SINGBOX_LOG, "w", encoding="utf-8") as log:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
     _reap(proc)
     cfg_needle = str(SINGBOX_CFG)
+    cfg_pattern = re.escape(cfg_needle)
     deadline = time.monotonic() + 2.5
     sb_pid: int | None = None
     while time.monotonic() < deadline:
-        for pid in _pgrep(cfg_needle):
+        for pid in _pgrep(cfg_pattern):
             try:
                 comm = Path(f"/proc/{pid}/comm").read_text(encoding="utf-8", errors="ignore").strip()
                 if comm == "sing-box" and not _is_zombie(pid):
@@ -437,7 +496,11 @@ def connect(server: dict, db_path: Path | str | None = None):
         raise
     if not same_tun:
         stop_singbox()
-        start_singbox(db_path=db_path, settings=cfg_s, server_host=server_host, server_ips=server_ips)
+        try:
+            start_singbox(db_path=db_path, settings=cfg_s, server_host=server_host, server_ips=server_ips)
+        except Exception:
+            stop_xray()
+            raise
     set_kv("active_remarks", str(server.get("remarks") or ""), db_path=db_path)
 
 
@@ -463,7 +526,11 @@ def apply_settings(db_path: Path | str | None = None) -> bool:
             stop_singbox()
             raise
     stop_singbox()
-    start_singbox(db_path=db_path, settings=cfg_s)
+    try:
+        start_singbox(db_path=db_path, settings=cfg_s)
+    except Exception:
+        stop_xray()
+        raise
     return True
 
 
@@ -472,7 +539,11 @@ def apply_bypass(db_path: Path | str | None = None) -> bool:
     if not (st["xray_pid"] and st["singbox_pid"] and not st["external"]):
         return False
     stop_singbox()
-    start_singbox(db_path=db_path)
+    try:
+        start_singbox(db_path=db_path)
+    except Exception:
+        stop_xray()
+        raise
     return True
 
 

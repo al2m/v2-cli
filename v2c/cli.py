@@ -1,4 +1,5 @@
 """CLI entry point for v2rayN-cli (v2c)."""
+import shutil
 import subprocess
 import sys
 
@@ -50,6 +51,9 @@ def _pick_first_server(subs: list[dict], preferred_remarks: str = "") -> dict | 
 def _ensure_sudo_cli() -> bool:
     if engine.has_sudo_access():
         return True
+    if shutil.which("sudo") is None:
+        print("Ошибка: команда sudo не найдена (установите sudo или запустите от root)", file=sys.stderr)
+        return False
     res = subprocess.run(["sudo", "-v"], check=False)
     if res.returncode != 0:
         print("Ошибка: требуются права sudo", file=sys.stderr)

@@ -25,28 +25,92 @@ def _parse_layout_csv(raw: str) -> list[str]:
     return out
 
 
+def _parse_gnome_sources(raw: str) -> list[str]:
+    out: list[str] = []
+    for m in re.finditer(r"""\(\s*['"]xkb['"]\s*,\s*['"]([^'"]+)['"]\s*\)""", raw or ""):
+        code = m.group(1).split("+", 1)[0].strip()
+        if code and code not in out:
+            out.append(code)
+    return out
+
+
+def _parse_kde_kxkbrc(raw: str) -> list[str]:
+    m = re.search(r"^\s*LayoutList\s*=\s*([^\n]+)", raw or "", re.MULTILINE)
+    return _parse_layout_csv(m.group(1)) if m else []
+
+
+def _parse_setxkbmap_query(raw: str) -> list[str]:
+    m = re.search(r"^\s*layout:\s*([^\n]+)", raw or "", re.MULTILINE | re.IGNORECASE)
+    return _parse_layout_csv(m.group(1)) if m else []
+
+
 def detect_xkb_layouts() -> list[str]:
-    """Detect active XKB layouts from env, niri config, or localectl (preferring multi-layout)."""
+    """Detect active XKB layouts across env, niri, GNOME, KDE, X11, or localectl."""
     found_single: list[str] | None = None
 
-    env = os.environ.get("XKB_DEFAULT_LAYOUT", "").strip()
-    if env:
-        ls = _parse_layout_csv(env)
+    def _consider(ls: list[str]) -> list[str] | None:
+        nonlocal found_single
         if len(ls) >= 2:
             return ls
         if ls and not found_single:
             found_single = ls
+        return None
 
-    niri_cfg = Path.home() / ".config/niri/config.kdl"
+    env = os.environ.get("XKB_DEFAULT_LAYOUT", "").strip()
+    if env:
+        multi = _consider(_parse_layout_csv(env))
+        if multi:
+            return multi
+
+    home = Path.home()
+
+    niri_cfg = home / ".config/niri/config.kdl"
     try:
         if niri_cfg.is_file():
             m = re.search(r'layout\s+"([^"]+)"', niri_cfg.read_text(encoding="utf-8", errors="ignore"))
             if m:
-                ls = _parse_layout_csv(m.group(1))
-                if len(ls) >= 2:
-                    return ls
-                if ls and not found_single:
-                    found_single = ls
+                multi = _consider(_parse_layout_csv(m.group(1)))
+                if multi:
+                    return multi
+    except Exception:
+        pass
+
+    try:
+        res = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.input-sources", "sources"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,
+        )
+        if res.returncode == 0:
+            multi = _consider(_parse_gnome_sources(res.stdout))
+            if multi:
+                return multi
+    except Exception:
+        pass
+
+    kde_cfg = home / ".config/kxkbrc"
+    try:
+        if kde_cfg.is_file():
+            multi = _consider(_parse_kde_kxkbrc(kde_cfg.read_text(encoding="utf-8", errors="ignore")))
+            if multi:
+                return multi
+    except Exception:
+        pass
+
+    try:
+        res = subprocess.run(
+            ["setxkbmap", "-query"],
+            capture_output=True,
+            text=True,
+            timeout=1.0,
+            check=False,
+        )
+        if res.returncode == 0:
+            multi = _consider(_parse_setxkbmap_query(res.stdout))
+            if multi:
+                return multi
     except Exception:
         pass
 
@@ -61,11 +125,9 @@ def detect_xkb_layouts() -> list[str]:
         if res.returncode == 0:
             m = re.search(r"X11 Layout:\s*([^\n]+)", res.stdout)
             if m:
-                ls = _parse_layout_csv(m.group(1))
-                if len(ls) >= 2:
-                    return ls
-                if ls and not found_single:
-                    found_single = ls
+                multi = _consider(_parse_layout_csv(m.group(1)))
+                if multi:
+                    return multi
     except Exception:
         pass
 

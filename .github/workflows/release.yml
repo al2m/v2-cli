@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-amd64:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf ccache gcc build-essential libncurses-dev
+          python -m pip install --upgrade pip nuitka zstandard
+
+      - name: Build v2c-linux-amd64 with Nuitka
+        run: |
+          cat <<'EOF' > v2c_entry.py
+          from v2c.cli import main
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          EOF
+          python -m nuitka \
+            --onefile \
+            --include-package=v2c \
+            --output-dir=dist \
+            --output-filename=v2c-linux-amd64 \
+            --assume-yes-for-downloads \
+            v2c_entry.py
+          cp dist/v2c-linux-amd64 ./v2c-linux-amd64
+          chmod +x ./v2c-linux-amd64
+          rm -f v2c_entry.py
+
+      - name: Verify GLIBC <= 2.35
+        run: |
+          python - <<'EOF'
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          targets = [pathlib.Path("v2c-linux-amd64")]
+          dist_dir = pathlib.Path("dist/v2c_entry.dist")
+          if dist_dir.is_dir():
+              targets.extend(
+                  p
+                  for p in dist_dir.rglob("*")
+                  if p.is_file() and (p.suffix == ".so" or ".so." in p.name or p.name == "v2c_entry.bin")
+              )
+
+          if len(targets) <= 1:
+              print(
+                  f"ERROR: payload in {dist_dir} was not found; refusing to check only bootstrap binary.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          max_ver = (0, 0)
+          bad = []
+          pat = re.compile(r"GLIBC_(\d+)\.(\d+)(?:\.(\d+))?")
+          for path in targets:
+              res = subprocess.run(["readelf", "-V", str(path)], capture_output=True, text=True, check=False)
+              out = (res.stdout or "") + "\n" + (res.stderr or "")
+              for m in pat.finditer(out):
+                  ver = tuple(int(x) for x in m.groups() if x is not None)
+                  if ver > max_ver:
+                      max_ver = ver
+                  if ver[:2] > (2, 35):
+                      bad.append((str(path), ".".join(map(str, ver))))
+
+          print(f"Checked {len(targets)} ELF target(s); max GLIBC version: {'.'.join(map(str, max_ver))}")
+          if bad:
+              for path, ver in sorted(set(bad)):
+                  print(f"ERROR: {path} requires GLIBC_{ver} (> 2.35)", file=sys.stderr)
+              sys.exit(1)
+          EOF
+
+      - name: Smoke test binary
+        run: ./v2c-linux-amd64 --help
+
+      - name: Compute SHA-256 checksum
+        run: sha256sum v2c-linux-amd64 > v2c-linux-amd64.sha256
+
+      - name: Upload workflow artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2c-linux-amd64
+          path: |
+            v2c-linux-amd64
+            v2c-linux-amd64.sha256
+
+      - name: Publish GitHub Release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            v2c-linux-amd64
+            v2c-linux-amd64.sha256

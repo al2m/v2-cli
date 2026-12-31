@@ -29,7 +29,8 @@ if [[ -z "$URL" || -z "$SHA256" ]]; then
   exit 1
 fi
 
-TMP="$(mktemp)"
+mkdir -p "$INSTALL_DIR"
+TMP="$(mktemp "${INSTALL_DIR}/.v2c.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT
 
 echo "Downloading v2c v${VERSION} (${KEY})..."
@@ -41,7 +42,6 @@ if [[ "${ACTUAL_SHA,,}" != "${SHA256,,}" ]]; then
   exit 1
 fi
 
-mkdir -p "$INSTALL_DIR"
 chmod 755 "$TMP"
 mv -f "$TMP" "$TARGET"
 
