@@ -135,6 +135,9 @@ func (b *BypassState) ensureProfile() *db.BypassProfile {
 
 func (b *BypassState) ensureException() *db.BypassException {
 	p := b.ensureProfile()
+	if p == nil {
+		return nil
+	}
 	if e := b.CurException(); e != nil {
 		return e
 	}
@@ -161,6 +164,9 @@ func (b *BypassState) commitEdit(onApply func() tea.Cmd) tea.Cmd {
 	b.EditBuf = ""
 	if b.SubMode == "profiles" {
 		p := b.ensureProfile()
+		if p == nil {
+			return nil
+		}
 		_ = db.UpdateBypassProfile(p.ID, &val, nil, "")
 		b.Load()
 		if b.isActiveProfile(b.CurProfile()) && onApply != nil {
@@ -169,6 +175,9 @@ func (b *BypassState) commitEdit(onApply func() tea.Cmd) tea.Cmd {
 		return nil
 	}
 	e := b.ensureException()
+	if e == nil {
+		return nil
+	}
 	switch b.ExcField {
 	case 0:
 		_ = db.UpdateBypassException(e.ID, &val, nil, nil, nil, "")
@@ -186,6 +195,9 @@ func (b *BypassState) commitEdit(onApply func() tea.Cmd) tea.Cmd {
 
 func (b *BypassState) toggleMode(onApply func() tea.Cmd) tea.Cmd {
 	p := b.ensureProfile()
+	if p == nil {
+		return nil
+	}
 	nxt := "tunnel"
 	if p.Mode == "tunnel" {
 		nxt = "direct"
@@ -200,6 +212,9 @@ func (b *BypassState) toggleMode(onApply func() tea.Cmd) tea.Cmd {
 
 func (b *BypassState) toggleExcAction(onApply func() tea.Cmd) tea.Cmd {
 	e := b.ensureException()
+	if e == nil {
+		return nil
+	}
 	nxt := "direct"
 	if e.Action == "direct" {
 		nxt = "proxy"
@@ -352,6 +367,9 @@ func (b *BypassState) handleLeft(msg tea.KeyMsg, k string, onApply func() tea.Cm
 		b.ExcField = 0
 	case k == "a" || k == "A":
 		p := b.ensureProfile()
+		if p == nil {
+			return false, nil
+		}
 		defAct := "direct"
 		if p.Mode == "direct" {
 			defAct = "proxy"

@@ -260,6 +260,9 @@ func (m *Model) recomputeAutoUpdate() {
 		m.nextAutoUpd = time.Time{}
 		return
 	}
+	if hours > core.MaxAutoUpdateHours {
+		hours = core.MaxAutoUpdateHours
+	}
 	interval := time.Duration(hours) * time.Hour
 	now := time.Now()
 	if len(m.subs) == 0 {

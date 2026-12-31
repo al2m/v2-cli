@@ -156,7 +156,10 @@ func (s *SettingsState) commitEdit(onApply func() tea.Cmd) tea.Cmd {
 			}
 		}
 		if digits.Len() > 0 {
-			n, _ := strconv.Atoi(digits.String())
+			n, err := strconv.Atoi(digits.String())
+			if err != nil || n > core.MaxAutoUpdateHours {
+				n = core.MaxAutoUpdateHours
+			}
 			if n < 1 {
 				n = 1
 			}

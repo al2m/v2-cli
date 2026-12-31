@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/netip"
 	"net/url"
 	"regexp"
@@ -77,10 +78,13 @@ func ParseUserinfo(hdr string) Userinfo {
 		}
 		k = strings.ToLower(strings.TrimSpace(k))
 		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-		if err != nil {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 			continue
 		}
 		n := int64(f)
+		if n < 0 {
+			n = 0
+		}
 		switch k {
 		case "upload":
 			out.Upload = n

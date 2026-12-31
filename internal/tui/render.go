@@ -260,6 +260,9 @@ func (m *Model) renderRightPane(w, h int) []string {
 			subLines = append(subLines, " "+st.Bold.Render(ClipText(nm, innerW)))
 			if total > 0 {
 				pct := float64(used) / float64(total)
+				if pct < 0 {
+					pct = 0
+				}
 				if pct > 1 {
 					pct = 1
 				}
@@ -271,6 +274,12 @@ func (m *Model) renderRightPane(w, h int) []string {
 					bw = 6
 				}
 				filled := int(math.Round(pct * float64(bw)))
+				if filled < 0 {
+					filled = 0
+				}
+				if filled > bw {
+					filled = bw
+				}
 				bar := strings.Repeat("█", filled) + strings.Repeat("░", bw-filled)
 				subLines = append(subLines, " "+ClipText(fmt.Sprintf("[%s] %s/%s", bar, FmtBytes(used), FmtBytes(total)), innerW))
 			} else {

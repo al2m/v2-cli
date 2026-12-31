@@ -141,6 +141,9 @@ func GetSettings(dbPath string) Settings {
 			if n < 0 {
 				n = 0
 			}
+			if n > MaxAutoUpdateHours {
+				n = MaxAutoUpdateHours
+			}
 			out.AutoUpdateHours = n
 		}
 	}
@@ -155,6 +158,9 @@ func GetSettings(dbPath string) Settings {
 	}
 	return out
 }
+
+// MaxAutoUpdateHours caps auto_update_hours to 1 year to avoid time.Duration overflow.
+const MaxAutoUpdateHours = 8760
 
 // SetSetting validates and persists a single setting key.
 func SetSetting(key string, value any, dbPath string) error {
@@ -216,6 +222,9 @@ func SetSetting(key string, value any, dbPath string) error {
 		}
 		if n < 0 {
 			n = 0
+		}
+		if n > MaxAutoUpdateHours {
+			n = MaxAutoUpdateHours
 		}
 		stored = strconv.Itoa(n)
 	default:
