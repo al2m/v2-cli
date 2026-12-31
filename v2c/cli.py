@@ -1,4 +1,5 @@
 """CLI entry point for v2rayN-cli (v2c)."""
+import os
 import shutil
 import subprocess
 import sys
@@ -128,7 +129,22 @@ def _cmd_hwid(args: list[str]) -> int:
     return 2
 
 
+def _ensure_ssl_cert_file() -> None:
+    if os.environ.get("SSL_CERT_FILE"):
+        return
+    for cand in (
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+        "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    ):
+        if os.path.isfile(cand):
+            os.environ["SSL_CERT_FILE"] = cand
+            return
+
+
 def main(argv: list[str] | None = None) -> int:
+    _ensure_ssl_cert_file()
     args = list(sys.argv[1:] if argv is None else argv)
     if not args:
         return run_tui()

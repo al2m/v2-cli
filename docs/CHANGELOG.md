@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.6 (2026-12-31)
+
+- [fix] Автоопределение `SSL_CERT_FILE` при старте (`ca-certificates.crt` / `ca-bundle.crt` / `cert.pem`) — исправлен `SSL: CERTIFICATE_VERIFY_FAILED` на Arch/Fedora при запуске Nuitka-бинарника, собранного на Ubuntu 22.04.
+
 ## v1.0.5 (2026-12-31)
 
 - [feat] GitHub Actions workflow `.github/workflows/release.yml` для сборки `v2c-linux-amd64` на Ubuntu 22.04 (Python 3.11, Nuitka `--onefile`) с проверкой `GLIBC <= 2.35` по всем бинарникам и `.so` в payload, smoke-тестом `--help` и публикацией релиза с `.sha256`.
