@@ -222,7 +222,16 @@ func (m *Model) renderRightPane(w, h int) []string {
 	if m.activeBypassName != "" {
 		stH = 5
 	}
+	if stH > h {
+		stH = h
+	}
 	subH := 6
+	if subH > h-stH {
+		subH = h - stH
+	}
+	if subH < 3 {
+		subH = 0
+	}
 	evH := h - stH - subH
 
 	badge, bStyle := m.statusBadge()
@@ -239,39 +248,41 @@ func (m *Model) renderRightPane(w, h int) []string {
 	}
 	out := DrawBoxLines(w, stH, "Статус", stLines, st)
 
-	var subLines []string
-	if sub := m.activeSub(); sub != nil {
-		used := sub.Meta.Upload + sub.Meta.Download
-		total := sub.Meta.Total
-		nm := sub.Name
-		if nm == "" {
-			nm = sub.ID
-		}
-		subLines = append(subLines, " "+st.Bold.Render(ClipText(nm, innerW)))
-		if total > 0 {
-			pct := float64(used) / float64(total)
-			if pct > 1 {
-				pct = 1
+	if subH >= 3 {
+		var subLines []string
+		if sub := m.activeSub(); sub != nil {
+			used := sub.Meta.Upload + sub.Meta.Download
+			total := sub.Meta.Total
+			nm := sub.Name
+			if nm == "" {
+				nm = sub.ID
 			}
-			bw := innerW - 22
-			if bw > 20 {
-				bw = 20
+			subLines = append(subLines, " "+st.Bold.Render(ClipText(nm, innerW)))
+			if total > 0 {
+				pct := float64(used) / float64(total)
+				if pct > 1 {
+					pct = 1
+				}
+				bw := innerW - 22
+				if bw > 20 {
+					bw = 20
+				}
+				if bw < 6 {
+					bw = 6
+				}
+				filled := int(math.Round(pct * float64(bw)))
+				bar := strings.Repeat("█", filled) + strings.Repeat("░", bw-filled)
+				subLines = append(subLines, " "+ClipText(fmt.Sprintf("[%s] %s/%s", bar, FmtBytes(used), FmtBytes(total)), innerW))
+			} else {
+				subLines = append(subLines, " "+ClipText("Трафик: "+FmtBytes(used), innerW))
 			}
-			if bw < 6 {
-				bw = 6
-			}
-			filled := int(math.Round(pct * float64(bw)))
-			bar := strings.Repeat("█", filled) + strings.Repeat("░", bw-filled)
-			subLines = append(subLines, " "+ClipText(fmt.Sprintf("[%s] %s/%s", bar, FmtBytes(used), FmtBytes(total)), innerW))
+			subLines = append(subLines, " "+ClipText("Истекает:  "+FmtDate(sub.Meta.Expire, false), innerW))
+			subLines = append(subLines, " "+st.Dim.Render(ClipText("Обновлено: "+FmtDate(sub.Meta.UpdatedAt, true), innerW)))
 		} else {
-			subLines = append(subLines, " "+ClipText("Трафик: "+FmtBytes(used), innerW))
+			subLines = []string{"", " " + st.Dim.Render(ClipText("Нет активной подписки", innerW))}
 		}
-		subLines = append(subLines, " "+ClipText("Истекает:  "+FmtDate(sub.Meta.Expire, false), innerW))
-		subLines = append(subLines, " "+st.Dim.Render(ClipText("Обновлено: "+FmtDate(sub.Meta.UpdatedAt, true), innerW)))
-	} else {
-		subLines = []string{"", " " + st.Dim.Render(ClipText("Нет активной подписки", innerW))}
+		out = append(out, DrawBoxLines(w, subH, "Подписка", subLines, st)...)
 	}
-	out = append(out, DrawBoxLines(w, subH, "Подписка", subLines, st)...)
 
 	if evH >= 3 {
 		evLines := make([]string, 0, evH-2)

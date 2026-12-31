@@ -57,7 +57,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if cmd := m.pollTraffic(false); cmd != nil {
 			cmds = append(cmds, cmd)
 		}
-		if !m.busy && !m.nextAutoUpd.IsZero() && !now.Before(m.nextAutoUpd) && len(m.subs) > 0 {
+		if !m.busy && m.modal == "" && !m.nextAutoUpd.IsZero() && !now.Before(m.nextAutoUpd) && len(m.subs) > 0 {
 			if cmd := m.actionUpdate(true); cmd != nil {
 				cmds = append(cmds, cmd)
 			}
@@ -130,7 +130,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sudoErr = ""
 			m.modal = ""
 			if cb != nil {
-				return m, cb(&m)
+				cmd := cb(&m)
+				return m, cmd
 			}
 			return m, nil
 		}

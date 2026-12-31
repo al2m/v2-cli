@@ -305,6 +305,12 @@ func (m *Model) renderModal(base string) string {
 		if bw < 42 {
 			bw = 42
 		}
+		if bw > w-2 {
+			bw = w - 2
+		}
+		if bw < 10 {
+			bw = 10
+		}
 		inner := bw - 4
 		lines := []string{
 			" " + st.Ok.Render(ClipText(fmt.Sprintf("Доступна версия v%s (текущая v%s)", m.updateInfo.Latest, m.updateInfo.Current), inner)),
@@ -327,6 +333,12 @@ func (m *Model) renderModal(base string) string {
 		}
 		if bw < 42 {
 			bw = 42
+		}
+		if bw > w-2 {
+			bw = w - 2
+		}
+		if bw < 10 {
+			bw = 10
 		}
 		inner := bw - 4
 		bh := len(debugMenuItems) + 4

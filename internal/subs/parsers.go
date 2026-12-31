@@ -203,13 +203,14 @@ func ParseVLESSURI(line string) *db.Server {
 	if !strings.HasPrefix(strings.ToLower(s), "vless://") {
 		return nil
 	}
-	u, err := url.Parse(s)
+	rawMain, rawFrag, _ := strings.Cut(s, "#")
+	u, err := url.Parse(rawMain)
 	if err != nil {
 		return nil
 	}
 	host, port, user := parseHostPortAndUser(u)
 	params, _ := url.ParseQuery(u.RawQuery)
-	remarks := strings.TrimSpace(u.Fragment)
+	remarks := strings.TrimSpace(unescapePath(rawFrag))
 	srv := baseServer("vless", host, port, remarks)
 	srv.UUID = user
 	enc := queryFirst(params, "encryption", "none")
@@ -262,13 +263,14 @@ func ParseTrojanURI(line string) *db.Server {
 	if !strings.HasPrefix(strings.ToLower(s), "trojan://") {
 		return nil
 	}
-	u, err := url.Parse(s)
+	rawMain, rawFrag, _ := strings.Cut(s, "#")
+	u, err := url.Parse(rawMain)
 	if err != nil {
 		return nil
 	}
 	host, port, user := parseHostPortAndUser(u)
 	params, _ := url.ParseQuery(u.RawQuery)
-	remarks := strings.TrimSpace(u.Fragment)
+	remarks := strings.TrimSpace(unescapePath(rawFrag))
 	srv := baseServer("trojan", host, port, remarks)
 	srv.UUID = user
 	netType := strings.ToLower(queryFirst(params, "type", "tcp"))
