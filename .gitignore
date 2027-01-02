@@ -13,3 +13,5 @@ build/
 xray.json
 singbox_tun.json
 bin/
+ui/node_modules/
+ui/dist/

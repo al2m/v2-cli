@@ -217,12 +217,12 @@ func BuildOutbound(server db.Server) (map[string]any, error) {
 			svc = server.Path
 		}
 		gs := map[string]any{
-			"serviceName":          svc,
-			"multiMode":            strings.ToLower(server.Mode) == "multi",
-			"idle_timeout":         60,
-			"health_check_timeout": 20,
+			"serviceName":           svc,
+			"multiMode":             strings.ToLower(server.Mode) == "multi",
+			"idle_timeout":          60,
+			"health_check_timeout":  20,
 			"permit_without_stream": false,
-			"user_agent":           "chrome",
+			"user_agent":            "chrome",
 		}
 		if server.Authority != "" {
 			gs["authority"] = server.Authority
@@ -466,7 +466,7 @@ func BuildSingboxConfig(opts SingboxConfigOptions) (string, error) {
 		rawXray = paths.FindXrayBin()
 	}
 	if rawXray == "" {
-		rawXray = filepath.Join(paths.BinDir(), "xray")
+		rawXray = filepath.Join(paths.BinDir(), paths.XrayBinName())
 	}
 	xrayBin := resolveCanonicalPath(rawXray)
 
@@ -532,8 +532,13 @@ func BuildSingboxConfig(opts SingboxConfigOptions) (string, error) {
 		cleanSubHosts = append(cleanSubHosts, h)
 	}
 
+	xrayProcNames := []string{"xray"}
+	if binName := paths.XrayBinName(); binName != "" && binName != "xray" {
+		xrayProcNames = append(xrayProcNames, binName)
+	}
+
 	coreDNSRules := []map[string]any{
-		{"process_name": []string{"xray"}, "server": "direct-dns-1"},
+		{"process_name": xrayProcNames, "server": "direct-dns-1"},
 		{"process_path": []string{xrayBin}, "server": "direct-dns-1"},
 	}
 	if hostClean != "" && !isIP(hostClean) {
@@ -556,7 +561,7 @@ func BuildSingboxConfig(opts SingboxConfigOptions) (string, error) {
 	routeRules := []map[string]any{
 		{"ip_cidr": []string{tunIP + "/32"}, "action": "reject", "method": "drop"},
 		{"outbound": "direct", "process_path": []string{xrayBin}},
-		{"outbound": "direct", "process_name": []string{"xray"}},
+		{"outbound": "direct", "process_name": xrayProcNames},
 	}
 	if len(excludeCIDRs) > 0 {
 		routeRules = append(routeRules, map[string]any{"outbound": "direct", "ip_cidr": excludeCIDRs})
@@ -581,14 +586,16 @@ func BuildSingboxConfig(opts SingboxConfigOptions) (string, error) {
 		tunStack = "system"
 	}
 	tunInbound := map[string]any{
-		"type":           "tun",
-		"tag":            "tun",
-		"interface_name": paths.TunIface,
-		"address":        tunAddrs,
-		"mtu":            1500,
-		"auto_route":     true,
-		"strict_route":   cfgS.StrictRoute,
-		"stack":          tunStack,
+		"type":         "tun",
+		"tag":          "tun",
+		"address":      tunAddrs,
+		"mtu":          1500,
+		"auto_route":   true,
+		"strict_route": cfgS.StrictRoute,
+		"stack":        tunStack,
+	}
+	if paths.TunIface != "" {
+		tunInbound["interface_name"] = paths.TunIface
 	}
 	if len(excludeCIDRs) > 0 {
 		tunInbound["route_exclude_address"] = excludeCIDRs

@@ -1,4 +1,4 @@
-// Package paths resolves XDG directories, binary locations, and runtime constants for v2c.
+// Package paths resolves OS-specific directories, binary locations, and runtime constants for v2c.
 package paths
 
 import (
@@ -14,8 +14,8 @@ import (
 // AppVersion is the current v2c version string (matches version.json).
 const AppVersion = "1.0.5"
 
-// BuildProd is overridden to "1" at link time via -ldflags for production binaries.
-var BuildProd = "0"
+// BuildProd defaults to "1" (production); override to "0" via -ldflags or set V2C_FORCE_DEV=1 for dev mode.
+var BuildProd = "1"
 
 const (
 	LocalProxyHost         = "127.0.0.1"
@@ -23,7 +23,6 @@ const (
 	LocalMetricsPort       = 10812
 	LocalClashPort         = 9090
 	LocalClashFallbackPort = 9091
-	TunIface               = "singbox_tun"
 	TunAddr                = "172.18.0.1/30"
 )
 
@@ -42,28 +41,6 @@ func homeDir() string {
 		return h
 	}
 	return os.Getenv("HOME")
-}
-
-func xdgDir(envKey, fallbackRel string) string {
-	base := strings.TrimSpace(os.Getenv(envKey))
-	if base == "" {
-		base = filepath.Join(homeDir(), fallbackRel)
-	}
-	return filepath.Join(base, "v2c")
-}
-
-// ConfigDir returns $XDG_CONFIG_HOME/v2c (default ~/.config/v2c).
-func ConfigDir() string { return xdgDir("XDG_CONFIG_HOME", ".config") }
-
-// StateDir returns $XDG_STATE_HOME/v2c (default ~/.local/state/v2c).
-func StateDir() string { return xdgDir("XDG_STATE_HOME", filepath.Join(".local", "state")) }
-
-// DataDir returns $XDG_DATA_HOME/v2c (default ~/.local/share/v2c).
-func DataDir() string {
-	if overrideDataDir != "" {
-		return overrideDataDir
-	}
-	return xdgDir("XDG_DATA_HOME", filepath.Join(".local", "share"))
 }
 
 // IsProdBuild returns true for release/frozen production binaries.
@@ -161,7 +138,7 @@ func SelfBinaryPath() string {
 // DBFile returns the SQLite database path.
 func DBFile() string { return filepath.Join(StateDir(), "v2c.db") }
 
-// LockFile returns the TUI flock file path.
+// LockFile returns the lock file path.
 func LockFile() string { return filepath.Join(StateDir(), "v2c.lock") }
 
 // XrayCfg returns the generated xray config path.
@@ -237,22 +214,21 @@ func GetActiveClashPort() int {
 	return port
 }
 
-// EnsureDirs creates ConfigDir, StateDir, and DataDir (chmod 0700 for ConfigDir and StateDir).
-func EnsureDirs() error {
-	for _, d := range []string{ConfigDir(), StateDir(), DataDir()} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
-	}
-	for _, d := range []string{ConfigDir(), StateDir()} {
-		_ = os.Chmod(d, 0o700)
-	}
-	return nil
-}
+// XrayBinName returns the platform executable name for xray.
+func XrayBinName() string { return "xray" + ExeSuffix }
+
+// SingboxBinName returns the platform executable name for sing-box.
+func SingboxBinName() string { return "sing-box" + ExeSuffix }
 
 // FindBin searches for a core binary using dev/prod priority:
 // dev: ProjectDir/bin > DataDir/bin > PATH; prod: DataDir/bin > PATH.
 func FindBin(name string) string {
+	if name == "" {
+		return ""
+	}
+	if ExeSuffix != "" && !strings.HasSuffix(strings.ToLower(name), ExeSuffix) {
+		name += ExeSuffix
+	}
 	if !IsProdBuild() {
 		local := filepath.Join(ProjectDir(), "bin", name)
 		if fileExists(local) {
@@ -270,7 +246,7 @@ func FindBin(name string) string {
 }
 
 // FindXrayBin locates the xray executable.
-func FindXrayBin() string { return FindBin("xray") }
+func FindXrayBin() string { return FindBin(XrayBinName()) }
 
 // FindSingboxBin locates the sing-box executable.
-func FindSingboxBin() string { return FindBin("sing-box") }
+func FindSingboxBin() string { return FindBin(SingboxBinName()) }

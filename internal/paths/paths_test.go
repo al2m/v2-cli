@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -100,11 +101,13 @@ func TestProdDevBinPriority(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	projBin := filepath.Join(fakeProj, "bin", "xray")
-	dataBin := filepath.Join(fakeData, "bin", "xray")
-	pathBin := filepath.Join(fakePathDir, "xray")
+	projBin := filepath.Join(fakeProj, "bin", XrayBinName())
+	dataBin := filepath.Join(fakeData, "bin", XrayBinName())
+	pathBin := filepath.Join(fakePathDir, XrayBinName())
+	sbProjBin := filepath.Join(fakeProj, "bin", SingboxBinName())
 	_ = os.WriteFile(projBin, []byte("proj"), 0o755)
 	_ = os.WriteFile(pathBin, []byte("path"), 0o755)
+	_ = os.WriteFile(sbProjBin, []byte("sb-proj"), 0o755)
 
 	oldProj, oldData := overrideProjectDir, overrideDataDir
 	overrideProjectDir, overrideDataDir = fakeProj, fakeData
@@ -136,6 +139,15 @@ func TestProdDevBinPriority(t *testing.T) {
 	if got := FindBin("xray"); got != projBin {
 		t.Fatalf("dev FindBin = %s, want %s", got, projBin)
 	}
+	if got := FindXrayBin(); got != projBin {
+		t.Fatalf("dev FindXrayBin = %s, want %s", got, projBin)
+	}
+	if got := FindSingboxBin(); got != sbProjBin {
+		t.Fatalf("dev FindSingboxBin = %s, want %s", got, sbProjBin)
+	}
+	if got := FindBin(""); got != "" {
+		t.Fatalf("FindBin(\"\") = %q, want empty", got)
+	}
 	_ = os.Remove(projBin)
 	if got := FindBin("xray"); got != dataBin {
 		t.Fatalf("dev FindBin no proj = %s, want %s", got, dataBin)
@@ -155,13 +167,56 @@ func TestEnsureDirs(t *testing.T) {
 	if err := EnsureDirs(); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS == "linux" {
+		if got, want := ConfigDir(), filepath.Join(td, "cfg", "v2c"); got != want {
+			t.Fatalf("ConfigDir = %q, want %q", got, want)
+		}
+		if got, want := StateDir(), filepath.Join(td, "state", "v2c"); got != want {
+			t.Fatalf("StateDir = %q, want %q", got, want)
+		}
+		if got, want := DataDir(), filepath.Join(td, "data", "v2c"); got != want {
+			t.Fatalf("DataDir = %q, want %q", got, want)
+		}
+	}
 	for _, d := range []string{ConfigDir(), StateDir()} {
 		info, err := os.Stat(d)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info.Mode().Perm() != 0o700 {
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
 			t.Fatalf("%s perm = %o, want 0700", d, info.Mode().Perm())
 		}
+	}
+}
+
+func TestPlatformConstantsAndBinNames(t *testing.T) {
+	switch runtime.GOOS {
+	case "linux":
+		if ExeSuffix != "" {
+			t.Fatalf("linux ExeSuffix = %q, want empty", ExeSuffix)
+		}
+		if TunIface != "singbox_tun" {
+			t.Fatalf("linux TunIface = %q, want singbox_tun", TunIface)
+		}
+	case "darwin":
+		if ExeSuffix != "" {
+			t.Fatalf("darwin ExeSuffix = %q, want empty", ExeSuffix)
+		}
+		if TunIface != "" {
+			t.Fatalf("darwin TunIface = %q, want empty", TunIface)
+		}
+	case "windows":
+		if ExeSuffix != ".exe" {
+			t.Fatalf("windows ExeSuffix = %q, want .exe", ExeSuffix)
+		}
+		if TunIface != "singbox_tun" {
+			t.Fatalf("windows TunIface = %q, want singbox_tun", TunIface)
+		}
+	}
+	if got, want := XrayBinName(), "xray"+ExeSuffix; got != want {
+		t.Fatalf("XrayBinName() = %q, want %q", got, want)
+	}
+	if got, want := SingboxBinName(), "sing-box"+ExeSuffix; got != want {
+		t.Fatalf("SingboxBinName() = %q, want %q", got, want)
 	}
 }

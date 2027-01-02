@@ -35,6 +35,16 @@ func dedupStrings(items []string) []string {
 	return out
 }
 
+func isProcessPath(s string) bool {
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, `\\`) {
+		return true
+	}
+	if len(s) >= 3 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+		return true
+	}
+	return false
+}
+
 // ParseApps splits an apps string into deduplicated (processNames, processPaths).
 func ParseApps(raw string) ([]string, []string) {
 	var names, paths []string
@@ -43,7 +53,7 @@ func ParseApps(raw string) ([]string, []string) {
 		if s == "" {
 			continue
 		}
-		if strings.HasPrefix(s, "/") {
+		if isProcessPath(s) {
 			paths = append(paths, s)
 		} else {
 			names = append(names, s)

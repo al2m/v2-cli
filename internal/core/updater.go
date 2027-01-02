@@ -3,11 +3,14 @@ package core
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -79,7 +82,7 @@ func CheckAppUpdate(manifestURL, currentVersion string) (*AppUpdateInfo, error) 
 	if err != nil {
 		return nil, err
 	}
-	assetRaw, ok := meta["linux_"+arch].(map[string]any)
+	assetRaw, ok := meta[runtime.GOOS+"_"+arch].(map[string]any)
 	if !ok {
 		return nil, nil
 	}
@@ -101,7 +104,32 @@ func CheckAppUpdate(manifestURL, currentVersion string) (*AppUpdateInfo, error) 
 	}, nil
 }
 
-// DownloadAndInstallUpdate downloads, verifies SHA-256 & ELF magic, and atomically replaces the binary.
+func validateBinaryForOS(goos string, data []byte) error {
+	switch goos {
+	case "linux":
+		if !bytes.HasPrefix(data, []byte{0x7f, 'E', 'L', 'F'}) {
+			return errors.New("Скачанный файл не является ELF-бинарником")
+		}
+		return nil
+	case "darwin":
+		if len(data) >= 4 {
+			switch binary.BigEndian.Uint32(data[:4]) {
+			case 0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca:
+				return nil
+			}
+		}
+		return errors.New("Скачанный файл не является Mach-O-бинарником")
+	case "windows":
+		if !bytes.HasPrefix(data, []byte{'M', 'Z'}) {
+			return errors.New("Скачанный файл не является PE-бинарником")
+		}
+		return nil
+	default:
+		return fmt.Errorf("Неподдерживаемая ОС для проверки бинарника: %s", goos)
+	}
+}
+
+// DownloadAndInstallUpdate downloads, verifies SHA-256 & executable magic, and atomically replaces the binary.
 func DownloadAndInstallUpdate(info AppUpdateInfo, targetPath string) (string, error) {
 	target := targetPath
 	if target == "" {
@@ -123,8 +151,8 @@ func DownloadAndInstallUpdate(info AppUpdateInfo, targetPath string) (string, er
 	if expected == "" || actual != expected {
 		return "", errors.New("Контрольная сумма SHA-256 не совпала")
 	}
-	if !bytes.HasPrefix(data, []byte{0x7f, 'E', 'L', 'F'}) {
-		return "", errors.New("Скачанный файл не является ELF-бинарником")
+	if err := validateAppBinary(data); err != nil {
+		return "", err
 	}
 	return atomicWriteExec(target, data)
 }

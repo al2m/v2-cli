@@ -3,7 +3,7 @@ package db
 
 import (
 	"database/sql"
-	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -213,7 +213,22 @@ func resolveDB(dbPath string) (string, error) {
 }
 
 func dsn(path string) string {
-	return fmt.Sprintf("file:%s?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", path)
+	const pragmas = "_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	p := strings.ReplaceAll(filepath.ToSlash(path), "\\", "/")
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) {
+		p = "/" + p
+	}
+	if strings.HasPrefix(p, "//") {
+		encoded := (&url.URL{Path: p}).EscapedPath()
+		return "file://" + encoded + "?" + pragmas
+	}
+	u := url.URL{
+		Scheme:   "file",
+		OmitHost: !strings.HasPrefix(p, "/"),
+		Path:     p,
+		RawQuery: pragmas,
+	}
+	return u.String()
 }
 
 // Open opens a SQLite connection configured with WAL, busy_timeout=10s, and foreign_keys=ON.

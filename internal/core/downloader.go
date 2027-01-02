@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -140,15 +141,60 @@ func defaultNormArch(arch string) (string, error) {
 	}
 }
 
-// PickXrayAsset selects the Xray release zip matching arch.
-func PickXrayAsset(assets []Asset, arch string) (Asset, error) {
+func normOS(goos string) string {
+	o := strings.ToLower(strings.TrimSpace(goos))
+	if o == "" {
+		return runtime.GOOS
+	}
+	return o
+}
+
+func xrayAssetFileName(goos, arch string) (string, error) {
+	o := normOS(goos)
+	switch o {
+	case "linux":
+		if arch == "arm64" {
+			return "Xray-linux-arm64-v8a.zip", nil
+		}
+		return "Xray-linux-64.zip", nil
+	case "darwin":
+		if arch == "arm64" {
+			return "Xray-macos-arm64-v8a.zip", nil
+		}
+		return "Xray-macos-64.zip", nil
+	case "windows":
+		if arch == "arm64" {
+			return "Xray-windows-arm64-v8a.zip", nil
+		}
+		return "Xray-windows-64.zip", nil
+	default:
+		return "", fmt.Errorf("Неподдерживаемая ОС: %s", o)
+	}
+}
+
+func singboxAssetSuffix(goos, arch string) (string, error) {
+	o := normOS(goos)
+	switch o {
+	case "linux":
+		return fmt.Sprintf("-linux-%s.tar.gz", arch), nil
+	case "darwin":
+		return fmt.Sprintf("-darwin-%s.tar.gz", arch), nil
+	case "windows":
+		return fmt.Sprintf("-windows-%s.zip", arch), nil
+	default:
+		return "", fmt.Errorf("Неподдерживаемая ОС: %s", o)
+	}
+}
+
+// PickXrayAssetForOS selects the Xray release zip matching goos and arch.
+func PickXrayAssetForOS(assets []Asset, goos, arch string) (Asset, error) {
 	a, err := normArchFn(arch)
 	if err != nil {
 		return Asset{}, err
 	}
-	target := "Xray-linux-64.zip"
-	if a == "arm64" {
-		target = "Xray-linux-arm64-v8a.zip"
+	target, err := xrayAssetFileName(goos, a)
+	if err != nil {
+		return Asset{}, err
 	}
 	for _, asset := range assets {
 		if asset.Name == target {
@@ -158,19 +204,32 @@ func PickXrayAsset(assets []Asset, arch string) (Asset, error) {
 	return Asset{}, fmt.Errorf("Ассет %s не найден в релизе Xray-core", target)
 }
 
-// PickSingboxAsset selects the non-glibc sing-box tar.gz release asset matching arch.
-func PickSingboxAsset(assets []Asset, arch string) (Asset, error) {
+// PickXrayAsset selects the Xray release zip matching runtime.GOOS and arch.
+func PickXrayAsset(assets []Asset, arch string) (Asset, error) {
+	return PickXrayAssetForOS(assets, runtime.GOOS, arch)
+}
+
+// PickSingboxAssetForOS selects the sing-box release asset matching goos and arch (excluding glibc on Linux).
+func PickSingboxAssetForOS(assets []Asset, goos, arch string) (Asset, error) {
 	a, err := normArchFn(arch)
 	if err != nil {
 		return Asset{}, err
 	}
-	suffix := fmt.Sprintf("-linux-%s.tar.gz", a)
+	suffix, err := singboxAssetSuffix(goos, a)
+	if err != nil {
+		return Asset{}, err
+	}
 	for _, asset := range assets {
 		if strings.HasPrefix(asset.Name, "sing-box-") && strings.HasSuffix(asset.Name, suffix) && !strings.Contains(asset.Name, "glibc") {
 			return asset, nil
 		}
 	}
 	return Asset{}, fmt.Errorf("Ассет sing-box *%s не найден в релизе", suffix)
+}
+
+// PickSingboxAsset selects the sing-box release asset matching runtime.GOOS and arch.
+func PickSingboxAsset(assets []Asset, arch string) (Asset, error) {
+	return PickSingboxAssetForOS(assets, runtime.GOOS, arch)
 }
 
 func isDirWritable(p string) bool {
@@ -213,46 +272,17 @@ func resolveDestDir(binDir string) string {
 	return filepath.Join(paths.DataDir(), "bin")
 }
 
-func atomicWriteExec(dest string, content []byte) (string, error) {
-	dir := filepath.Dir(dest)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	tmp, err := os.CreateTemp(dir, ".v2c-tmp-*")
-	if err != nil {
-		return "", err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(content); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(tmpPath, 0o755); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		return "", err
-	}
-	cleanup = false
-	return dest, nil
+func archiveBaseName(name string) string {
+	return path.Base(strings.ReplaceAll(name, "\\", "/"))
 }
 
-func extractXray(data []byte, dest string) (string, error) {
+func extractBinaryFromZip(data []byte, dest string, match func(base string) bool, notFoundMsg string) (string, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return "", err
 	}
 	for _, f := range zr.File {
-		if filepath.Base(f.Name) != "xray" {
+		if f.FileInfo().IsDir() || !match(archiveBaseName(f.Name)) {
 			continue
 		}
 		rc, err := f.Open()
@@ -266,10 +296,10 @@ func extractXray(data []byte, dest string) (string, error) {
 		}
 		return atomicWriteExec(dest, content)
 	}
-	return "", errors.New("Бинарник xray не найден в архиве")
+	return "", errors.New(notFoundMsg)
 }
 
-func extractSingbox(data []byte, dest string) (string, error) {
+func extractBinaryFromTarGz(data []byte, dest string, match func(base string) bool, notFoundMsg string) (string, error) {
 	gr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return "", err
@@ -284,7 +314,7 @@ func extractSingbox(data []byte, dest string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if hdr.Typeflag == tar.TypeReg && filepath.Base(hdr.Name) == "sing-box" {
+		if hdr.Typeflag == tar.TypeReg && match(archiveBaseName(hdr.Name)) {
 			content, err := io.ReadAll(tr)
 			if err != nil {
 				return "", err
@@ -292,7 +322,29 @@ func extractSingbox(data []byte, dest string) (string, error) {
 			return atomicWriteExec(dest, content)
 		}
 	}
-	return "", errors.New("Бинарник sing-box не найден в архиве")
+	return "", errors.New(notFoundMsg)
+}
+
+func isXrayBinaryName(base string) bool {
+	return strings.EqualFold(base, "xray") || strings.EqualFold(base, "xray.exe")
+}
+
+func isSingboxBinaryName(base string) bool {
+	return strings.EqualFold(base, "sing-box") || strings.EqualFold(base, "sing-box.exe")
+}
+
+func extractXray(data []byte, dest string) (string, error) {
+	return extractBinaryFromZip(data, dest, isXrayBinaryName, "Бинарник xray не найден в архиве")
+}
+
+func extractSingbox(data []byte, dest string) (string, error) {
+	if bytes.HasPrefix(data, []byte{'P', 'K', 0x03, 0x04}) {
+		return extractBinaryFromZip(data, dest, isSingboxBinaryName, "Бинарник sing-box не найден в архиве")
+	}
+	if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
+		return extractBinaryFromTarGz(data, dest, isSingboxBinaryName, "Бинарник sing-box не найден в архиве")
+	}
+	return "", errors.New("Неизвестный формат архива sing-box")
 }
 
 func fmtMinVersion(v Semver) string {
@@ -365,7 +417,7 @@ func defaultResolveLatestTag(repo string, timeout time.Duration) (string, error)
 	return tag, nil
 }
 
-func directReleaseURL(core, tag, arch string) (string, error) {
+func directReleaseURLForOS(core, tag, goos, arch string) (string, error) {
 	a, err := normArchFn(arch)
 	if err != nil {
 		return "", err
@@ -373,17 +425,25 @@ func directReleaseURL(core, tag, arch string) (string, error) {
 	ver := strings.TrimLeft(tag, "vV")
 	switch core {
 	case "xray":
-		fname := "Xray-linux-64.zip"
-		if a == "arm64" {
-			fname = "Xray-linux-arm64-v8a.zip"
+		fname, err := xrayAssetFileName(goos, a)
+		if err != nil {
+			return "", err
 		}
 		return fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", XrayRepo, tag, fname), nil
 	case "sing-box":
-		fname := fmt.Sprintf("sing-box-%s-linux-%s.tar.gz", ver, a)
+		suffix, err := singboxAssetSuffix(goos, a)
+		if err != nil {
+			return "", err
+		}
+		fname := "sing-box-" + ver + suffix
 		return fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", SingboxRepo, tag, fname), nil
 	default:
 		return "", fmt.Errorf("Unknown core: %s", core)
 	}
+}
+
+func directReleaseURL(core, tag, arch string) (string, error) {
+	return directReleaseURLForOS(core, tag, runtime.GOOS, arch)
 }
 
 func defaultGetBinaryVersion(binPath string) string {
@@ -442,6 +502,14 @@ func defaultGetInstalledVersion(coreName string) string {
 // GetInstalledVersion returns the installed version string or "не установлен".
 func GetInstalledVersion(coreName string) string { return getInstalledVerFn(coreName) }
 
+func coreDestPath(coreName, binDir string) string {
+	binName := paths.SingboxBinName()
+	if coreName == "xray" {
+		binName = paths.XrayBinName()
+	}
+	return filepath.Join(resolveDestDir(binDir), binName)
+}
+
 func extractCore(coreName string, raw []byte, dest string) (string, error) {
 	if coreName == "xray" {
 		return extractXray(raw, dest)
@@ -483,7 +551,7 @@ func ensureCore(coreName, binDir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dest := filepath.Join(resolveDestDir(binDir), coreName)
+		dest := coreDestPath(coreName, binDir)
 		return extractCore(coreName, raw, dest)
 	}
 
@@ -515,7 +583,7 @@ func ensureCore(coreName, binDir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		dest := filepath.Join(resolveDestDir(binDir), coreName)
+		dest := coreDestPath(coreName, binDir)
 		return extractCore(coreName, raw, dest)
 	}
 
@@ -620,7 +688,7 @@ func UpdateCore(coreName, binDir string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	dest := filepath.Join(resolveDestDir(binDir), coreName)
+	dest := coreDestPath(coreName, binDir)
 	out, err := extractCore(coreName, raw, dest)
 	return out, latest, err
 }

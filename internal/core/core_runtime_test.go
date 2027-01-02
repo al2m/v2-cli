@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +29,19 @@ func makeXrayZip(t *testing.T, content []byte) []byte {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	w, err := zw.Create("xray")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write(content)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+func makeSingboxZip(t *testing.T, innerPath string, content []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, err := zw.Create(innerPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,20 +68,102 @@ func makeSingboxTgz(t *testing.T, content []byte) []byte {
 }
 
 func TestDownloaderAssetsAndCompat(t *testing.T) {
-	xAssets := []Asset{{Name: "Xray-linux-64.zip"}, {Name: "Xray-linux-arm64-v8a.zip"}}
-	if a, err := PickXrayAsset(xAssets, "x86_64"); err != nil || a.Name != "Xray-linux-64.zip" {
+	xAssets := []Asset{
+		{Name: "Xray-linux-64.zip"},
+		{Name: "Xray-linux-arm64-v8a.zip"},
+		{Name: "Xray-macos-64.zip"},
+		{Name: "Xray-macos-arm64-v8a.zip"},
+		{Name: "Xray-windows-64.zip"},
+		{Name: "Xray-windows-arm64-v8a.zip"},
+	}
+	if a, err := PickXrayAsset(xAssets, "x86_64"); err != nil || a.Name == "" {
 		t.Fatalf("PickXrayAsset x86_64: %+v %v", a, err)
 	}
-	if a, err := PickXrayAsset(xAssets, "aarch64"); err != nil || a.Name != "Xray-linux-arm64-v8a.zip" {
+	if a, err := PickXrayAsset(xAssets, "aarch64"); err != nil || a.Name == "" {
 		t.Fatalf("PickXrayAsset aarch64: %+v %v", a, err)
 	}
+
+	xrayCases := []struct {
+		goos string
+		arch string
+		want string
+	}{
+		{"linux", "amd64", "Xray-linux-64.zip"},
+		{"linux", "arm64", "Xray-linux-arm64-v8a.zip"},
+		{"darwin", "amd64", "Xray-macos-64.zip"},
+		{"darwin", "arm64", "Xray-macos-arm64-v8a.zip"},
+		{"windows", "amd64", "Xray-windows-64.zip"},
+		{"windows", "arm64", "Xray-windows-arm64-v8a.zip"},
+	}
+	for _, tc := range xrayCases {
+		a, err := PickXrayAssetForOS(xAssets, tc.goos, tc.arch)
+		if err != nil || a.Name != tc.want {
+			t.Fatalf("PickXrayAssetForOS(%s, %s) = %+v, %v; want %s", tc.goos, tc.arch, a, err, tc.want)
+		}
+	}
+
 	sAssets := []Asset{
 		{Name: "sing-box-1.14.0-linux-amd64-glibc.tar.gz"},
 		{Name: "sing-box-1.14.0-linux-amd64.tar.gz"},
+		{Name: "sing-box-1.14.0-linux-arm64-glibc.tar.gz"},
 		{Name: "sing-box-1.14.0-linux-arm64.tar.gz"},
+		{Name: "sing-box-1.14.0-darwin-amd64.tar.gz"},
+		{Name: "sing-box-1.14.0-darwin-arm64.tar.gz"},
+		{Name: "sing-box-1.14.0-windows-amd64.tar.gz"},
+		{Name: "sing-box-1.14.0-windows-amd64.zip"},
+		{Name: "sing-box-1.14.0-windows-arm64.zip"},
 	}
-	if a, err := PickSingboxAsset(sAssets, "x86_64"); err != nil || a.Name != "sing-box-1.14.0-linux-amd64.tar.gz" {
+	if a, err := PickSingboxAsset(sAssets, "x86_64"); err != nil || strings.Contains(a.Name, "glibc") {
 		t.Fatalf("PickSingboxAsset amd64: %+v %v", a, err)
+	}
+
+	singboxCases := []struct {
+		goos string
+		arch string
+		want string
+	}{
+		{"linux", "amd64", "sing-box-1.14.0-linux-amd64.tar.gz"},
+		{"linux", "arm64", "sing-box-1.14.0-linux-arm64.tar.gz"},
+		{"darwin", "amd64", "sing-box-1.14.0-darwin-amd64.tar.gz"},
+		{"darwin", "arm64", "sing-box-1.14.0-darwin-arm64.tar.gz"},
+		{"windows", "amd64", "sing-box-1.14.0-windows-amd64.zip"},
+		{"windows", "arm64", "sing-box-1.14.0-windows-arm64.zip"},
+	}
+	for _, tc := range singboxCases {
+		a, err := PickSingboxAssetForOS(sAssets, tc.goos, tc.arch)
+		if err != nil || a.Name != tc.want {
+			t.Fatalf("PickSingboxAssetForOS(%s, %s) = %+v, %v; want %s", tc.goos, tc.arch, a, err, tc.want)
+		}
+	}
+
+	urlCases := []struct {
+		core string
+		goos string
+		arch string
+		want string
+	}{
+		{"xray", "linux", "amd64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-linux-64.zip"},
+		{"xray", "linux", "arm64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-linux-arm64-v8a.zip"},
+		{"xray", "darwin", "amd64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-macos-64.zip"},
+		{"xray", "darwin", "arm64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-macos-arm64-v8a.zip"},
+		{"xray", "windows", "amd64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-windows-64.zip"},
+		{"xray", "windows", "arm64", "https://github.com/XTLS/Xray-core/releases/download/v26.1.0/Xray-windows-arm64-v8a.zip"},
+		{"sing-box", "linux", "amd64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-linux-amd64.tar.gz"},
+		{"sing-box", "linux", "arm64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-linux-arm64.tar.gz"},
+		{"sing-box", "darwin", "amd64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-darwin-amd64.tar.gz"},
+		{"sing-box", "darwin", "arm64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-darwin-arm64.tar.gz"},
+		{"sing-box", "windows", "amd64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-windows-amd64.zip"},
+		{"sing-box", "windows", "arm64", "https://github.com/SagerNet/sing-box/releases/download/v1.14.0/sing-box-1.14.0-windows-arm64.zip"},
+	}
+	for _, tc := range urlCases {
+		tag := "v1.14.0"
+		if tc.core == "xray" {
+			tag = "v26.1.0"
+		}
+		got, err := directReleaseURLForOS(tc.core, tag, tc.goos, tc.arch)
+		if err != nil || got != tc.want {
+			t.Fatalf("directReleaseURLForOS(%s, %s, %s, %s) = %q, %v; want %q", tc.core, tag, tc.goos, tc.arch, got, err, tc.want)
+		}
 	}
 
 	oldVerFn := getBinVerFn
@@ -132,6 +228,28 @@ func TestDownloaderEnsureRedirectAndExtract(t *testing.T) {
 	if string(xb) != "fresh-xray" {
 		t.Fatalf("xray = %q", string(xb))
 	}
+
+	// Windows sing-box.exe zip extract check
+	sbZip := makeSingboxZip(t, "sing-box-1.14.0-windows-amd64/sing-box.exe", []byte("win-singbox-pe"))
+	sbo, err := extractSingbox(sbZip, filepath.Join(td, "sing-box.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sbb, _ := os.ReadFile(sbo)
+	if string(sbb) != "win-singbox-pe" {
+		t.Fatalf("sing-box.exe = %q", string(sbb))
+	}
+
+	// Windows xray.exe zip extract check
+	xzWin := makeSingboxZip(t, "xray.exe", []byte("win-xray-pe"))
+	xwo, err := extractXray(xzWin, filepath.Join(td, "xray.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	xwb, _ := os.ReadFile(xwo)
+	if string(xwb) != "win-xray-pe" {
+		t.Fatalf("xray.exe = %q", string(xwb))
+	}
 }
 
 func TestCheckCoreUpdateSemver(t *testing.T) {
@@ -176,8 +294,8 @@ func TestUpdaterVerifyAndAtomicInstall(t *testing.T) {
 	goodSHA := hex.EncodeToString(sum[:])
 
 	manifest, _ := json.Marshal(map[string]any{
-		"version":     "9.9.9",
-		"linux_amd64": map[string]string{"url": "https://example.com/v2c", "sha256": goodSHA},
+		"version":               "9.9.9",
+		runtime.GOOS + "_amd64": map[string]string{"url": "https://example.com/v2c", "sha256": goodSHA},
 	})
 	httpGetFn = func(string, time.Duration) ([]byte, error) { return manifest, nil }
 	info, err := CheckAppUpdate("https://example.com/version.json", "1.0.5")
@@ -214,6 +332,49 @@ func TestUpdaterVerifyAndAtomicInstall(t *testing.T) {
 	httpGetFn = func(string, time.Duration) ([]byte, error) { return notELF, nil }
 	if _, err := DownloadAndInstallUpdate(AppUpdateInfo{URL: "https://x", SHA256: hex.EncodeToString(nsum[:])}, target); err == nil || !strings.Contains(err.Error(), "ELF") {
 		t.Fatalf("expected ELF error, got %v", err)
+	}
+}
+
+func TestBinaryMagicValidationForOS(t *testing.T) {
+	validCases := []struct {
+		name string
+		goos string
+		data []byte
+	}{
+		{"elf", "linux", []byte{0x7f, 'E', 'L', 'F', 2, 1}},
+		{"macho_32_be", "darwin", []byte{0xfe, 0xed, 0xfa, 0xce, 0x00}},
+		{"macho_64_be", "darwin", []byte{0xfe, 0xed, 0xfa, 0xcf, 0x00}},
+		{"macho_32_le", "darwin", []byte{0xce, 0xfa, 0xed, 0xfe, 0x00}},
+		{"macho_64_le", "darwin", []byte{0xcf, 0xfa, 0xed, 0xfe, 0x00}},
+		{"macho_fat_be", "darwin", []byte{0xca, 0xfe, 0xba, 0xbe, 0x00}},
+		{"macho_fat_le", "darwin", []byte{0xbe, 0xba, 0xfe, 0xca, 0x00}},
+		{"pe_mz", "windows", []byte{'M', 'Z', 0x90, 0x00}},
+	}
+	for _, tc := range validCases {
+		t.Run("valid_"+tc.name, func(t *testing.T) {
+			if err := validateBinaryForOS(tc.goos, tc.data); err != nil {
+				t.Fatalf("unexpected error for %s/%s: %v", tc.goos, tc.name, err)
+			}
+		})
+	}
+
+	invalidCases := []struct {
+		name string
+		goos string
+		data []byte
+	}{
+		{"linux_pe", "linux", []byte("MZ\x90\x00")},
+		{"darwin_elf", "darwin", []byte("\x7fELF")},
+		{"darwin_short", "darwin", []byte{0xcf, 0xfa}},
+		{"windows_elf", "windows", []byte("\x7fELF")},
+		{"unknown_os", "plan9", []byte("\x7fELF")},
+	}
+	for _, tc := range invalidCases {
+		t.Run("invalid_"+tc.name, func(t *testing.T) {
+			if err := validateBinaryForOS(tc.goos, tc.data); err == nil {
+				t.Fatalf("expected error for %s/%s", tc.goos, tc.name)
+			}
+		})
 	}
 }
 
@@ -345,7 +506,9 @@ func TestEngineConnectAndPgrepProc(t *testing.T) {
 	stopXrayFn = func() { stopXCount++ }
 	stopSingFn = func() {}
 	startXrayFn = func(db.Server, *Settings, string, []string) (int, error) { return 1111, nil }
-	startSingFn = func(*db.BypassProfile, string, *Settings, string, []string) (int, error) { return 0, errors.New("boom") }
+	startSingFn = func(*db.BypassProfile, string, *Settings, string, []string) (int, error) {
+		return 0, errors.New("boom")
+	}
 
 	if err := Connect(db.Server{Address: "1.2.3.4", Remarks: "Test"}, filepath.Join(t.TempDir(), "v2c.db")); err == nil || err.Error() != "boom" {
 		t.Fatalf("expected boom, got %v", err)

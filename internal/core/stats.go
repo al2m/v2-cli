@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -37,13 +39,20 @@ func stripProcName(processPath, processName string) string {
 	rawName := strings.TrimSpace(userSuffixRe.ReplaceAllString(strings.TrimSpace(processName), ""))
 	base := rawName
 	if rawPath != "" {
-		base = filepath.Base(rawPath)
+		base = path.Base(strings.ReplaceAll(rawPath, "\\", "/"))
 	}
 	base = strings.TrimSpace(userSuffixRe.ReplaceAllString(base, ""))
 	if strings.HasSuffix(strings.ToLower(base), ".exe") {
 		base = base[:len(base)-4]
 	}
 	return base
+}
+
+func sameFilePath(a, b string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }
 
 // IsInternalCoreProcess returns true if a connection belongs to xray or sing-box itself.
@@ -60,7 +69,7 @@ func IsInternalCoreProcess(processPath, processName string) bool {
 				if b == "" {
 					continue
 				}
-				if br, err := filepath.EvalSymlinks(b); err == nil && resolved == br {
+				if br, err := filepath.EvalSymlinks(b); err == nil && sameFilePath(resolved, br) {
 					return true
 				}
 			}
@@ -268,7 +277,7 @@ func containsAny(hay string, needles ...string) bool {
 func NormalizeAppName(processPath, processName string) string {
 	rawPath := strings.TrimSpace(processPath)
 	rawName := strings.TrimSpace(userSuffixRe.ReplaceAllString(strings.TrimSpace(processName), ""))
-	lowPath := strings.ToLower(rawPath)
+	lowPath := strings.ToLower(strings.ReplaceAll(rawPath, "\\", "/"))
 	lowName := strings.ToLower(rawName)
 	base := stripProcName(rawPath, rawName)
 	lowBase := strings.ToLower(base)
